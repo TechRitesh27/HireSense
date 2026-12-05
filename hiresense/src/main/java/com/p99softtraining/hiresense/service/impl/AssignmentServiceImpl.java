@@ -160,6 +160,14 @@ public class AssignmentServiceImpl implements AssignmentService {
             throw new ResourceNotFoundException("Assignment not found");
         }
 
+        // Clean up any PENDING sessions for this interviewer+candidate in this drive
+        List<InterviewSession> sessions = sessionRepository
+                .findAllByInterviewerIdAndCandidateIdAndInterviewRound_HiringDriveId(
+                        assignment.getInterviewer().getId(), candidateId, hiringDriveId);
+        sessions.stream()
+                .filter(s -> s.getStatus() == SessionStatus.PENDING)
+                .forEach(sessionRepository::delete);
+
         assignmentRepository.delete(assignment);
     }
 

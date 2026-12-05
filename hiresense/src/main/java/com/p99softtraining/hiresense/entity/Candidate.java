@@ -51,4 +51,7 @@ public class Candidate extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private CandidateStatus status;
+
+    @Column(length = 1000)
+    private String decisionNotes;
 }

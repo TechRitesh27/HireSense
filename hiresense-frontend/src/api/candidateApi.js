@@ -18,3 +18,9 @@ export const importCandidatesFromUrl = (hiringDriveId, url) =>
   axiosInstance.post(`/hiring-drives/${hiringDriveId}/candidates/import-url`, null, {
     params: { url },
   });
+
+export const updateCandidateDecision = (hiringDriveId, candidateId, status, decisionNotes) =>
+  axiosInstance.patch(`/hiring-drives/${hiringDriveId}/candidates/${candidateId}/decision`, {
+    status,
+    decisionNotes,
+  });

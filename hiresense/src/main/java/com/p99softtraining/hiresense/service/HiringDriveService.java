@@ -2,6 +2,7 @@ package com.p99softtraining.hiresense.service;
 
 import com.p99softtraining.hiresense.dto.request.CreateHiringDriveRequest;
 import com.p99softtraining.hiresense.dto.request.UpdateHiringDriveStatusRequest;
+import com.p99softtraining.hiresense.dto.response.DriveOperationsResponse;
 import com.p99softtraining.hiresense.dto.response.HiringDriveResponse;
 
 import java.util.List;
@@ -14,4 +15,6 @@ public interface HiringDriveService {
     List<HiringDriveResponse> getHiringDrivesForCurrentCompany();
 
     HiringDriveResponse updateStatus(UUID hiringDriveId, UpdateHiringDriveStatusRequest request);
+
+    DriveOperationsResponse getDriveOperations(UUID hiringDriveId);
 }

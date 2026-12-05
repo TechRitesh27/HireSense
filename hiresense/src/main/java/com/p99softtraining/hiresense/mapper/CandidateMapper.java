@@ -30,6 +30,7 @@ public class CandidateMapper {
                 .graduationYear(candidate.getGraduationYear())
                 .resumeUrl(candidate.getResumeUrl())
                 .status(candidate.getStatus())
+                .decisionNotes(candidate.getDecisionNotes())
                 .build();
     }
 

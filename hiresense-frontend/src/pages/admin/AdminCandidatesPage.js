@@ -8,7 +8,7 @@ import {
   Avatar, ListItemAvatar, ListItemText,
 } from '@mui/material';
 import {
-  Add, Upload, PersonAddAlt, MeetingRoom, EmojiEvents, OpenInNew, Link as LinkIcon,
+  Add, Upload, PersonAddAlt, MeetingRoom, EmojiEvents, OpenInNew, Link as LinkIcon, Insights,
 } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -189,6 +189,9 @@ function AdminCandidatesPage() {
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
         <Typography variant="h5">Candidates</Typography>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <Button variant="outlined" startIcon={<Insights />} onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/operations`)}>
+            Operations
+          </Button>
           <Button variant="outlined" startIcon={<MeetingRoom />} onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/rounds`)}>
             Manage Rounds
           </Button>

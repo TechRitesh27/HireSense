@@ -3,13 +3,20 @@ package com.p99softtraining.hiresense.service.impl;
 import com.p99softtraining.hiresense.config.CacheConfig;
 import com.p99softtraining.hiresense.dto.request.CreateHiringDriveRequest;
 import com.p99softtraining.hiresense.dto.request.UpdateHiringDriveStatusRequest;
+import com.p99softtraining.hiresense.dto.response.DriveOperationsResponse;
 import com.p99softtraining.hiresense.dto.response.HiringDriveResponse;
+import com.p99softtraining.hiresense.entity.Candidate;
 import com.p99softtraining.hiresense.entity.Company;
 import com.p99softtraining.hiresense.entity.HiringDrive;
+import com.p99softtraining.hiresense.entity.InterviewSession;
 import com.p99softtraining.hiresense.entity.User;
+import com.p99softtraining.hiresense.enums.CandidateStatus;
 import com.p99softtraining.hiresense.enums.HiringDriveStatus;
+import com.p99softtraining.hiresense.enums.SessionStatus;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
+import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
+import com.p99softtraining.hiresense.repository.InterviewSessionRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
 import com.p99softtraining.hiresense.service.HiringDriveService;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +26,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -28,6 +39,8 @@ public class HiringDriveServiceImpl implements HiringDriveService {
 
     private final HiringDriveRepository hiringDriveRepository;
     private final UserRepository userRepository;
+    private final CandidateRepository candidateRepository;
+    private final InterviewSessionRepository sessionRepository;
 
     @Override
     @CacheEvict(value = CacheConfig.HIRING_DRIVES, allEntries = true)
@@ -75,6 +88,124 @@ public class HiringDriveServiceImpl implements HiringDriveService {
 
         hiringDrive.setStatus(request.getStatus());
         return mapHiringDrive(hiringDriveRepository.save(hiringDrive));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DriveOperationsResponse getDriveOperations(UUID hiringDriveId) {
+        Company company = getCurrentUserCompany();
+
+        HiringDrive hiringDrive = hiringDriveRepository.findById(hiringDriveId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
+
+        if (!hiringDrive.getCompany().getId().equals(company.getId())) {
+            throw new ResourceNotFoundException("Hiring drive not found");
+        }
+
+        List<Candidate> candidates = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId);
+        List<InterviewSession> sessions = sessionRepository.findByInterviewRound_HiringDriveId(hiringDriveId);
+
+        int imported = 0, assigned = 0, inProgress = 0, completed = 0, selected = 0, rejected = 0;
+        List<DriveOperationsResponse.CandidateSummary> unassigned = new ArrayList<>();
+
+        for (Candidate c : candidates) {
+            switch (c.getStatus()) {
+                case IMPORTED -> {
+                    imported++;
+                    unassigned.add(DriveOperationsResponse.CandidateSummary.builder()
+                            .candidateId(c.getId())
+                            .fullName(c.getFullName())
+                            .email(c.getEmail())
+                            .build());
+                }
+                case ASSIGNED -> assigned++;
+                case INTERVIEW_IN_PROGRESS -> inProgress++;
+                case INTERVIEW_COMPLETED -> completed++;
+                case SELECTED -> selected++;
+                case REJECTED -> rejected++;
+            }
+        }
+
+        int pendingSessionsCount = 0, inProgressSessionsCount = 0, completedSessionsCount = 0;
+        List<DriveOperationsResponse.PendingSessionItem> pendingItems = new ArrayList<>();
+        Map<UUID, List<InterviewSession>> sessionsByInterviewer = new LinkedHashMap<>();
+
+        for (InterviewSession s : sessions) {
+            sessionsByInterviewer.computeIfAbsent(s.getInterviewer().getId(), k -> new ArrayList<>()).add(s);
+            if (s.getStatus() == SessionStatus.PENDING) {
+                pendingSessionsCount++;
+                pendingItems.add(buildPendingItem(s));
+            } else if (s.getStatus() == SessionStatus.IN_PROGRESS) {
+                inProgressSessionsCount++;
+                pendingItems.add(buildPendingItem(s));
+            } else if (s.getStatus() == SessionStatus.COMPLETED) {
+                completedSessionsCount++;
+            }
+        }
+
+        List<DriveOperationsResponse.InterviewerWorkloadItem> workloads = sessionsByInterviewer.values().stream()
+                .map(list -> {
+                    User iv = list.get(0).getInterviewer();
+                    int p = 0, ip = 0, comp = 0;
+                    double scoreSum = 0.0;
+                    int scoredCount = 0;
+                    for (InterviewSession s : list) {
+                        if (s.getStatus() == SessionStatus.PENDING) p++;
+                        else if (s.getStatus() == SessionStatus.IN_PROGRESS) ip++;
+                        else if (s.getStatus() == SessionStatus.COMPLETED) {
+                            comp++;
+                            if (s.getSessionScore() != null) {
+                                scoreSum += s.getSessionScore();
+                                scoredCount++;
+                            }
+                        }
+                    }
+                    Double avgScore = scoredCount > 0
+                            ? Math.round((scoreSum / scoredCount) * 100.0) / 100.0
+                            : null;
+                    return DriveOperationsResponse.InterviewerWorkloadItem.builder()
+                            .interviewerId(iv.getId())
+                            .interviewerName(iv.getFullName())
+                            .interviewerEmail(iv.getEmail())
+                            .totalSessions(list.size())
+                            .pendingCount(p)
+                            .inProgressCount(ip)
+                            .completedCount(comp)
+                            .averageScoreGiven(avgScore)
+                            .build();
+                })
+                .sorted(Comparator.comparingInt(DriveOperationsResponse.InterviewerWorkloadItem::getTotalSessions).reversed())
+                .toList();
+
+        return DriveOperationsResponse.builder()
+                .hiringDriveId(hiringDrive.getId())
+                .hiringDriveTitle(hiringDrive.getTitle())
+                .totalCandidates(candidates.size())
+                .importedCount(imported)
+                .assignedCount(assigned)
+                .inProgressCount(inProgress)
+                .completedCount(completed)
+                .selectedCount(selected)
+                .rejectedCount(rejected)
+                .totalSessions(sessions.size())
+                .pendingSessionsCount(pendingSessionsCount)
+                .inProgressSessionsCount(inProgressSessionsCount)
+                .completedSessionsCount(completedSessionsCount)
+                .unassignedCandidates(unassigned)
+                .pendingSessions(pendingItems)
+                .interviewerWorkloads(workloads)
+                .build();
+    }
+
+    private DriveOperationsResponse.PendingSessionItem buildPendingItem(InterviewSession s) {
+        return DriveOperationsResponse.PendingSessionItem.builder()
+                .sessionId(s.getId())
+                .candidateId(s.getCandidate().getId())
+                .candidateName(s.getCandidate().getFullName())
+                .roundName(s.getInterviewRound().getName())
+                .interviewerName(s.getInterviewer().getFullName())
+                .status(s.getStatus())
+                .build();
     }
 
     private void validateDateRange(CreateHiringDriveRequest request) {

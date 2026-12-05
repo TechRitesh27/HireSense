@@ -25,4 +25,12 @@ public interface InterviewSessionRepository extends JpaRepository<InterviewSessi
 
     Optional<InterviewSession> findByCandidateIdAndInterviewerIdAndInterviewRound_HiringDriveId(
             UUID candidateId, UUID interviewerId, UUID hiringDriveId);
+
+    List<InterviewSession> findByInterviewRound_HiringDriveId(UUID hiringDriveId);
+
+    List<InterviewSession> findByCandidateIdAndInterviewRound_HiringDriveId(
+            UUID candidateId, UUID hiringDriveId);
+
+    List<InterviewSession> findAllByInterviewerIdAndCandidateIdAndInterviewRound_HiringDriveId(
+            UUID interviewerId, UUID candidateId, UUID hiringDriveId);
 }

@@ -43,7 +43,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         jwtToken = authHeader.substring(7);
 
-        userEmail = jwtService.extractEmail(jwtToken);
+        try {
+            userEmail = jwtService.extractEmail(jwtToken);
+        } catch (Exception e) {
+            // Invalid, malformed, or expired JWT — treat as unauthenticated
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         if (userEmail != null
                 && SecurityContextHolder

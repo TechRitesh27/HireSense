@@ -1,34 +1,90 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
-  Box, Typography, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, Paper, Chip, CircularProgress, Alert,
-  Breadcrumbs, Link, Avatar, MenuItem, TextField,
+  Box,
+  Typography,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  CircularProgress,
+  Alert,
+  Breadcrumbs,
+  Link,
+  Avatar,
+  MenuItem,
+  TextField,
+  Tabs,
+  Tab,
+  Button,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Tooltip,
 } from '@mui/material';
-import { EmojiEvents } from '@mui/icons-material';
+import {
+  EmojiEvents,
+  CheckCircleOutline,
+  CancelOutlined,
+  Insights,
+} from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { getRankings } from '../../api/rankingApi';
+import { PageHeader, StatusBadge, EmptyState } from '../../components/ui';
+import { getRankings, getOverallRankings } from '../../api/rankingApi';
 import { getRounds } from '../../api/roundApi';
+import { updateCandidateDecision } from '../../api/candidateApi';
 import { getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
+import { tokens } from '../../theme/theme';
 
-const MEDAL_COLORS = ['#FFD700', '#C0C0C0', '#CD7F32'];
+const MEDAL_COLORS = ['#eab308', '#94a3b8', '#d97706'];
+
+const STATUS_BADGE_VARIANT = {
+  IMPORTED: 'neutral',
+  ASSIGNED: 'info',
+  INTERVIEW_IN_PROGRESS: 'warning',
+  INTERVIEW_COMPLETED: 'info',
+  SELECTED: 'success',
+  REJECTED: 'error',
+};
 
 function AdminRankingsPage() {
   const { hiringDriveId } = useParams();
   const navigate = useNavigate();
 
+  const [tab, setTab] = useState('overall');
   const [rounds, setRounds] = useState([]);
   const [selectedRound, setSelectedRound] = useState('');
-  const [rankings, setRankings] = useState([]);
-  const [loadingRounds, setLoadingRounds] = useState(true);
-  const [loadingRankings, setLoadingRankings] = useState(false);
+  const [roundRankings, setRoundRankings] = useState([]);
+  const [overallRankings, setOverallRankings] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
-  // Load rounds for this hiring drive
+  // Decision dialog state
+  const [decisionTarget, setDecisionTarget] = useState(null);
+  const [decisionStatus, setDecisionStatus] = useState('SELECTED');
+  const [decisionNotes, setDecisionNotes] = useState('');
+  const [savingDecision, setSavingDecision] = useState(false);
+
+  const loadOverall = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const res = await getOverallRankings(hiringDriveId);
+      setOverallRankings(res.data);
+    } catch {
+      setError('Failed to load overall leaderboard.');
+    } finally {
+      setLoading(false);
+    }
+  }, [hiringDriveId]);
+
   useEffect(() => {
     const fetchRounds = async () => {
       try {
-        setLoadingRounds(true);
         const res = await getRounds(hiringDriveId);
         setRounds(res.data);
         if (res.data.length > 0) {
@@ -36,33 +92,55 @@ function AdminRankingsPage() {
         }
       } catch {
         setError('Failed to load rounds.');
-      } finally {
-        setLoadingRounds(false);
       }
     };
     fetchRounds();
-  }, [hiringDriveId]);
+    loadOverall();
+  }, [hiringDriveId, loadOverall]);
 
-  // Load rankings whenever the selected round changes
   useEffect(() => {
-    if (!selectedRound) return;
-    const fetchRankings = async () => {
+    if (tab !== 'round' || !selectedRound) return;
+    const fetchRoundRankings = async () => {
       try {
-        setLoadingRankings(true);
+        setLoading(true);
         setError('');
         const res = await getRankings(hiringDriveId, selectedRound);
-        setRankings(res.data);
+        setRoundRankings(res.data);
       } catch {
-        setError('Failed to load rankings.');
-        setRankings([]);
+        setError('Failed to load round rankings.');
+        setRoundRankings([]);
       } finally {
-        setLoadingRankings(false);
+        setLoading(false);
       }
     };
-    fetchRankings();
-  }, [hiringDriveId, selectedRound]);
+    fetchRoundRankings();
+  }, [hiringDriveId, selectedRound, tab]);
 
-  const loading = loadingRounds || loadingRankings;
+  const openDecisionDialog = (candidate, defaultStatus) => {
+    setDecisionTarget(candidate);
+    setDecisionStatus(defaultStatus);
+    setDecisionNotes(candidate.decisionNotes || '');
+  };
+
+  const handleSaveDecision = async () => {
+    if (!decisionTarget) return;
+    setSavingDecision(true);
+    try {
+      await updateCandidateDecision(
+        hiringDriveId,
+        decisionTarget.candidateId,
+        decisionStatus,
+        decisionNotes
+      );
+      setSuccess(`Updated decision for ${decisionTarget.fullName} to ${decisionStatus}.`);
+      setDecisionTarget(null);
+      await loadOverall();
+    } catch (err) {
+      setError(err.response?.data || 'Failed to update decision.');
+    } finally {
+      setSavingDecision(false);
+    }
+  };
 
   return (
     <AdminLayout>
@@ -70,23 +148,53 @@ function AdminRankingsPage() {
         <Link component="button" variant="body2" underline="hover" onClick={() => navigate('/admin/hiring-drives')}>
           Hiring Drives
         </Link>
-        <Typography variant="body2" color="text.primary">Rankings</Typography>
+        <Link component="button" variant="body2" underline="hover" onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}>
+          Candidates
+        </Link>
+        <Typography variant="body2" color="text.primary">Leaderboard & Rankings</Typography>
       </Breadcrumbs>
 
-      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <EmojiEvents color="warning" />
-          <Typography variant="h5">Candidate Rankings</Typography>
-        </Box>
+      <PageHeader
+        title="Candidate Leaderboard & Evidence"
+        subtitle="Compare candidates across rounds with skill-wise evaluation evidence and record final hiring decisions."
+        actions={
+          <Button
+            variant="outlined"
+            startIcon={<Insights />}
+            onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/operations`)}
+          >
+            Drive Operations
+          </Button>
+        }
+      />
 
-        {rounds.length > 0 && (
+      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
+
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 2,
+          mb: 2.5,
+          borderBottom: `1px solid ${tokens.border}`,
+        }}
+      >
+        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+          <Tab value="overall" label="Overall Leaderboard & Skill Evidence" />
+          <Tab value="round" label="Per-Round Rankings" />
+        </Tabs>
+
+        {tab === 'round' && rounds.length > 0 && (
           <TextField
             select
             label="Interview Round"
             size="small"
             value={selectedRound}
             onChange={(e) => setSelectedRound(e.target.value)}
-            sx={{ minWidth: 220 }}
+            sx={{ minWidth: 220, mb: 1 }}
           >
             {rounds.map((r) => (
               <MenuItem key={r.id} value={r.id}>
@@ -97,80 +205,208 @@ function AdminRankingsPage() {
         )}
       </Box>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
-      ) : rounds.length === 0 ? (
-        <Box sx={{ textAlign: 'center', mt: 8 }}>
-          <Typography color="text.secondary">No rounds configured for this hiring drive.</Typography>
-        </Box>
-      ) : rankings.length === 0 ? (
-        <Box sx={{ textAlign: 'center', mt: 8 }}>
-          <EmojiEvents sx={{ fontSize: 56, color: 'text.disabled', mb: 1 }} />
-          <Typography color="text.secondary">No results yet for this round.</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Rankings appear after interview sessions are submitted.
-          </Typography>
-        </Box>
+      ) : tab === 'overall' ? (
+        overallRankings.length === 0 ? (
+          <EmptyState
+            icon={<EmojiEvents />}
+            title="No completed evaluations yet"
+            description="Completed interview sessions will appear here with skill-wise evidence and overall rankings."
+          />
+        ) : (
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell width={70}>Rank</TableCell>
+                  <TableCell>Candidate</TableCell>
+                  <TableCell align="center">Overall Score</TableCell>
+                  <TableCell>Skill-Wise Evidence</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell align="right">Decision</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {overallRankings.map((c) => {
+                  const medalColor = c.rank <= 3 ? MEDAL_COLORS[c.rank - 1] : null;
+                  return (
+                    <TableRow key={c.candidateId}>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                          {medalColor && <EmojiEvents sx={{ fontSize: 16, color: medalColor }} />}
+                          #{c.rank}
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                          <Avatar sx={{ width: 28, height: 28, fontSize: 12, bgcolor: tokens.primary, color: '#fafafa' }}>
+                            {c.fullName?.[0]?.toUpperCase() || '?'}
+                          </Avatar>
+                          <Box>
+                            <Typography
+                              variant="body2"
+                              fontWeight={600}
+                              sx={{ cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}
+                              onClick={() => navigate(`/admin/candidates/${c.candidateId}`)}
+                            >
+                              {c.fullName}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">{c.email}</Typography>
+                          </Box>
+                        </Box>
+                      </TableCell>
+                      <TableCell align="center">
+                        <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {c.overallScore.toFixed(1)}%
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {c.roundsCompleted} round(s)
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                          {c.skillEvidence?.length > 0 ? (
+                            c.skillEvidence.map((se) => {
+                              const variant =
+                                se.goodCount >= se.averageCount && se.goodCount > se.poorCount
+                                  ? 'success'
+                                  : se.poorCount > se.goodCount
+                                  ? 'error'
+                                  : 'warning';
+                              return (
+                                <Tooltip
+                                  key={se.skill}
+                                  title={`${se.skill}: ${se.goodCount} Good, ${se.averageCount} Average, ${se.poorCount} Poor`}
+                                >
+                                  <span>
+                                    <StatusBadge
+                                      label={`${se.skill}: ${se.goodCount}G · ${se.averageCount}A · ${se.poorCount}P`}
+                                      variant={variant}
+                                    />
+                                  </span>
+                                </Tooltip>
+                              );
+                            })
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">No skill tags</Typography>
+                          )}
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          label={getCandidateWorkflowLabel(c.status)}
+                          variant={STATUS_BADGE_VARIANT[c.status] || 'neutral'}
+                        />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Box sx={{ display: 'inline-flex', gap: 0.75 }}>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<CheckCircleOutline fontSize="small" />}
+                            onClick={() => openDecisionDialog(c, 'SELECTED')}
+                          >
+                            Select
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            startIcon={<CancelOutlined fontSize="small" />}
+                            onClick={() => openDecisionDialog(c, 'REJECTED')}
+                          >
+                            Reject
+                          </Button>
+                        </Box>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )
+      ) : roundRankings.length === 0 ? (
+        <EmptyState
+          icon={<EmojiEvents />}
+          title="No scores for this round yet"
+          description="Scores appear here once interviewers submit their sessions for the selected round."
+        />
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table>
+        <TableContainer>
+          <Table size="small">
             <TableHead>
-              <TableRow sx={{ bgcolor: 'grey.50' }}>
-                <TableCell width={80}><b>Rank</b></TableCell>
-                <TableCell><b>Candidate</b></TableCell>
-                <TableCell><b>Email</b></TableCell>
-                <TableCell align="center"><b>Round Score</b></TableCell>
+              <TableRow>
+                <TableCell width={80}>Rank</TableCell>
+                <TableCell>Candidate</TableCell>
+                <TableCell>Email</TableCell>
+                <TableCell align="right">Round Score</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {rankings.map((r) => (
-                <TableRow
-                  key={r.candidateId}
-                  hover
-                  sx={{ bgcolor: r.rank <= 3 ? ['#FFFDE7', '#F5F5F5', '#FFF3E0'][r.rank - 1] : 'inherit' }}
-                >
-                  <TableCell>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      {r.rank <= 3 ? (
-                        <Avatar
-                          sx={{
-                            width: 28, height: 28,
-                            bgcolor: MEDAL_COLORS[r.rank - 1],
-                            fontSize: 13, fontWeight: 700, color: '#333',
-                          }}
-                        >
-                          {r.rank}
-                        </Avatar>
-                      ) : (
-                        <Typography fontWeight={500} color="text.secondary">#{r.rank}</Typography>
-                      )}
-                    </Box>
-                  </TableCell>
-                  <TableCell>
-                    <Typography fontWeight={r.rank <= 3 ? 600 : 400}>{r.fullName}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Workflow stage: {getCandidateWorkflowLabel('INTERVIEW_COMPLETED')}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>
-                    <Typography variant="body2" color="text.secondary">{r.email}</Typography>
-                  </TableCell>
-                  <TableCell align="center">
-                    <Chip
-                      label={r.roundScore}
-                      color={r.rank === 1 ? 'success' : 'default'}
-                      variant={r.rank === 1 ? 'filled' : 'outlined'}
-                      sx={{ fontWeight: 700, minWidth: 56 }}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
+              {roundRankings.map((r) => {
+                const medalColor = r.rank <= 3 ? MEDAL_COLORS[r.rank - 1] : null;
+                return (
+                  <TableRow key={r.candidateId}>
+                    <TableCell>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontWeight: 700 }}>
+                        {medalColor && <EmojiEvents sx={{ fontSize: 16, color: medalColor }} />}
+                        #{r.rank}
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" fontWeight={600}>{r.fullName}</Typography>
+                    </TableCell>
+                    <TableCell>{r.email}</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                      {r.roundScore.toFixed(1)}%
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </TableContainer>
       )}
+
+      {/* Human-in-the-Loop Decision Dialog */}
+      <Dialog open={Boolean(decisionTarget)} onClose={() => setDecisionTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Record Hiring Decision</DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Candidate: <b>{decisionTarget?.fullName}</b>
+          </Typography>
+          <TextField
+            select
+            fullWidth
+            label="Decision"
+            size="small"
+            value={decisionStatus}
+            onChange={(e) => setDecisionStatus(e.target.value)}
+            sx={{ mb: 2 }}
+          >
+            <MenuItem value="SELECTED">Selected</MenuItem>
+            <MenuItem value="REJECTED">Rejected</MenuItem>
+            <MenuItem value="INTERVIEW_COMPLETED">Hold / Review Later</MenuItem>
+          </TextField>
+          <TextField
+            fullWidth
+            multiline
+            rows={3}
+            label="Decision Notes (optional)"
+            placeholder="Summarize evidence or reasoning for this decision..."
+            value={decisionNotes}
+            onChange={(e) => setDecisionNotes(e.target.value)}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button variant="outlined" onClick={() => setDecisionTarget(null)}>Cancel</Button>
+          <Button variant="contained" disabled={savingDecision} onClick={handleSaveDecision}>
+            {savingDecision ? 'Saving...' : 'Save Decision'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </AdminLayout>
   );
 }

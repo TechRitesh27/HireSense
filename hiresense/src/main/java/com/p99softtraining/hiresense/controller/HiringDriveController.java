@@ -2,6 +2,7 @@ package com.p99softtraining.hiresense.controller;
 
 import com.p99softtraining.hiresense.dto.request.CreateHiringDriveRequest;
 import com.p99softtraining.hiresense.dto.request.UpdateHiringDriveStatusRequest;
+import com.p99softtraining.hiresense.dto.response.DriveOperationsResponse;
 import com.p99softtraining.hiresense.dto.response.HiringDriveResponse;
 import com.p99softtraining.hiresense.service.HiringDriveService;
 import jakarta.validation.Valid;
@@ -50,6 +51,16 @@ public class HiringDriveController {
     ) {
         return ResponseEntity.ok(
                 hiringDriveService.updateStatus(hiringDriveId, request)
+        );
+    }
+
+    @GetMapping("/{hiringDriveId}/operations")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<DriveOperationsResponse> getDriveOperations(
+            @PathVariable UUID hiringDriveId
+    ) {
+        return ResponseEntity.ok(
+                hiringDriveService.getDriveOperations(hiringDriveId)
         );
     }
 }

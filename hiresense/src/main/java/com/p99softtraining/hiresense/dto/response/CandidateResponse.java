@@ -33,4 +33,6 @@ public class CandidateResponse {
     private String resumeUrl;
 
     private CandidateStatus status;
+
+    private String decisionNotes;
 }

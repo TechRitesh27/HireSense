@@ -8,6 +8,7 @@ import com.p99softtraining.hiresense.dto.response.AssignedCandidateResponse;
 import com.p99softtraining.hiresense.dto.response.InterviewQuestionResponse;
 import com.p99softtraining.hiresense.dto.response.InterviewSessionResponse;
 import com.p99softtraining.hiresense.entity.*;
+import com.p99softtraining.hiresense.enums.CandidateStatus;
 import com.p99softtraining.hiresense.enums.HiringDriveStatus;
 import com.p99softtraining.hiresense.enums.ProfileStatus;
 import com.p99softtraining.hiresense.enums.QuestionSource;
@@ -110,6 +111,13 @@ public class InterviewExecutionServiceImpl implements InterviewExecutionService 
         session.setStatus(SessionStatus.IN_PROGRESS);
         sessionRepository.save(session);
 
+        // Advance candidate lifecycle status to INTERVIEW_IN_PROGRESS
+        Candidate candidate = session.getCandidate();
+        if (candidate.getStatus() == CandidateStatus.IMPORTED || candidate.getStatus() == CandidateStatus.ASSIGNED) {
+            candidate.setStatus(CandidateStatus.INTERVIEW_IN_PROGRESS);
+            candidateRepository.save(candidate);
+        }
+
         // 10. Return InterviewSessionResponse with all questions
         return toResponse(session);
     }
@@ -185,7 +193,21 @@ public class InterviewExecutionServiceImpl implements InterviewExecutionService 
         // 5. Trigger round score recalculation
         recalculateRoundScore(session);
 
-        // 6. Return InterviewSessionResponse
+        // 6. Advance candidate lifecycle to INTERVIEW_COMPLETED if no active sessions remain
+        UUID driveId = session.getInterviewRound().getHiringDrive().getId();
+        Candidate candidate = session.getCandidate();
+        if (candidate.getStatus() != CandidateStatus.SELECTED && candidate.getStatus() != CandidateStatus.REJECTED) {
+            boolean hasOpenSessions = sessionRepository
+                    .findByCandidateIdAndInterviewRound_HiringDriveId(candidate.getId(), driveId)
+                    .stream()
+                    .anyMatch(s -> s.getStatus() == SessionStatus.PENDING || s.getStatus() == SessionStatus.IN_PROGRESS);
+            if (!hasOpenSessions) {
+                candidate.setStatus(CandidateStatus.INTERVIEW_COMPLETED);
+                candidateRepository.save(candidate);
+            }
+        }
+
+        // 7. Return InterviewSessionResponse
         return toResponse(session);
     }
 

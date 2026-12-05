@@ -18,6 +18,7 @@ import UnauthorizedPage from './pages/UnauthorizedPage';
 const AdminHiringDrivesPage  = React.lazy(() => import('./pages/admin/AdminHiringDrivesPage'));
 const AdminCandidatesPage    = React.lazy(() => import('./pages/admin/AdminCandidatesPage'));
 const AdminRankingsPage      = React.lazy(() => import('./pages/admin/AdminRankingsPage'));
+const AdminDriveOperationsPage = React.lazy(() => import('./pages/admin/AdminDriveOperationsPage'));
 
 // Phase 3
 const AdminCandidateDetailPage = React.lazy(() => import('./pages/admin/AdminCandidateDetailPage'));
@@ -76,6 +77,14 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
                     <AdminRankingsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/hiring-drives/:hiringDriveId/operations"
+                element={
+                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                    <AdminDriveOperationsPage />
                   </ProtectedRoute>
                 }
               />

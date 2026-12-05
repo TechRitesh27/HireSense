@@ -1,6 +1,7 @@
 package com.p99softtraining.hiresense.service;
 
 import com.p99softtraining.hiresense.dto.request.CreateCandidateRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateCandidateDecisionRequest;
 import com.p99softtraining.hiresense.dto.response.CandidateResponse;
 import com.p99softtraining.hiresense.dto.response.ExcelUploadResponse;
 import org.springframework.web.multipart.MultipartFile;
@@ -17,4 +18,6 @@ public interface CandidateService {
     ExcelUploadResponse uploadCandidatesFromExcel(UUID hiringDriveId, MultipartFile file);
 
     ExcelUploadResponse importCandidatesFromUrl(UUID hiringDriveId, String url);
+
+    CandidateResponse updateCandidateDecision(UUID hiringDriveId, UUID candidateId, UpdateCandidateDecisionRequest request);
 }

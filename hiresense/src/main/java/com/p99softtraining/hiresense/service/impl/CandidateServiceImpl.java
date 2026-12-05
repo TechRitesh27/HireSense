@@ -1,12 +1,14 @@
 package com.p99softtraining.hiresense.service.impl;
 
 import com.p99softtraining.hiresense.dto.request.CreateCandidateRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateCandidateDecisionRequest;
 import com.p99softtraining.hiresense.dto.response.CandidateResponse;
 import com.p99softtraining.hiresense.dto.response.ExcelUploadResponse;
 import com.p99softtraining.hiresense.dto.response.RowErrorResponse;
 import com.p99softtraining.hiresense.entity.Candidate;
 import com.p99softtraining.hiresense.entity.Company;
 import com.p99softtraining.hiresense.entity.HiringDrive;
+import com.p99softtraining.hiresense.enums.CandidateStatus;
 import com.p99softtraining.hiresense.exception.ResourceAlreadyExistsException;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.mapper.CandidateMapper;
@@ -66,6 +68,33 @@ public class CandidateServiceImpl implements CandidateService {
                 .stream()
                 .map(candidateMapper::toResponse)
                 .toList();
+    }
+
+    @Override
+    public CandidateResponse updateCandidateDecision(
+            UUID hiringDriveId,
+            UUID candidateId,
+            UpdateCandidateDecisionRequest request
+    ) {
+        HiringDrive hiringDrive = getCompanyHiringDrive(hiringDriveId);
+        Candidate candidate = candidateRepository.findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found"));
+
+        if (!candidate.getHiringDrive().getId().equals(hiringDrive.getId())) {
+            throw new ResourceNotFoundException("Candidate not found");
+        }
+
+        CandidateStatus targetStatus = request.getStatus();
+        if (targetStatus != CandidateStatus.SELECTED
+                && targetStatus != CandidateStatus.REJECTED
+                && targetStatus != CandidateStatus.INTERVIEW_COMPLETED) {
+            throw new IllegalArgumentException(
+                    "Decision status must be SELECTED, REJECTED, or INTERVIEW_COMPLETED");
+        }
+
+        candidate.setStatus(targetStatus);
+        candidate.setDecisionNotes(request.getDecisionNotes());
+        return candidateMapper.toResponse(candidateRepository.save(candidate));
     }
 
     private HiringDrive getCompanyHiringDrive(UUID hiringDriveId) {

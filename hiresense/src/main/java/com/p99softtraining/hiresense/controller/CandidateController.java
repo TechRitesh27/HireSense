@@ -1,6 +1,7 @@
 package com.p99softtraining.hiresense.controller;
 
 import com.p99softtraining.hiresense.dto.request.CreateCandidateRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateCandidateDecisionRequest;
 import com.p99softtraining.hiresense.dto.response.CandidateResponse;
 import com.p99softtraining.hiresense.dto.response.ExcelUploadResponse;
 import com.p99softtraining.hiresense.service.CandidateService;
@@ -73,6 +74,18 @@ public class CandidateController {
                         hiringDriveId,
                         url
                 )
+        );
+    }
+
+    @PatchMapping("/{candidateId}/decision")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<CandidateResponse> updateCandidateDecision(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID candidateId,
+            @Valid @RequestBody UpdateCandidateDecisionRequest request
+    ) {
+        return ResponseEntity.ok(
+                candidateService.updateCandidateDecision(hiringDriveId, candidateId, request)
         );
     }
 }
