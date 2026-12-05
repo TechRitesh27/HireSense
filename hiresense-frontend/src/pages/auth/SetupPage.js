@@ -63,7 +63,7 @@ function SetupPage() {
             <AdminPanelSettings sx={{ fontSize: 48, color: 'error.main' }} />
           </Box>
           <Typography variant="h4" fontWeight={700} gutterBottom>
-            HireSense Setup
+            HireFlow Setup
           </Typography>
           <Typography variant="body2" color="text.secondary">
             Create the Super Admin account to get started

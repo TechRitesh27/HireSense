@@ -33,13 +33,14 @@ build/
 .vscode/
 
 # OS files
-.DS_Store          # macOS
-Thumbs.db          # Windows
-desktop.ini        # Windows
+.DS_Store
+Thumbs.db
+desktop.ini
 
 # Environment & secrets
 .env
 *.env
+!.env.example
 application-local.properties
 application-secret.properties
 
@@ -53,12 +54,12 @@ logs/
 *.war
 *.ear
 
-# IntelliJ (a few extras)
-*.iml              # already there, but worth noting
-out/               # IntelliJ output dir (different from target/)
+# IntelliJ
+out/
 
-# Maven wrapper jar (already there)
-# .mvn/wrapper/maven-wrapper.jar
+# Test & temporary artifacts
+.jqwik-database
+resume_test.bin
 
 # Spring Boot dev tools restart file
 .reloadtrigger
