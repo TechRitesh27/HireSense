@@ -1,9 +1,30 @@
+# IDEs & Editors
+.idea/
+*.iml
+*.iws
+*.ipr
 .vscode/
 .kiro/
 
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
 # Environment secrets — never commit real .env
 .env
+.env.*
+!.env.example
 *.env.local
 
 # Docker volumes / temp
 postgres_data/
+
+# Logs
+*.log
+logs/
+
+# Test & temporary artifacts
+.jqwik-database
+resume_test.bin

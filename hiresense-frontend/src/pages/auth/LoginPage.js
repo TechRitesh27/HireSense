@@ -81,7 +81,7 @@ function LoginPage() {
         {/* Logo / Title */}
         <Box sx={{ textAlign: 'center', mb: 3 }}>
           <Typography variant="h4" color="primary" fontWeight={700} gutterBottom>
-            HireSense
+            HireFlow
           </Typography>
           <Typography variant="body2" color="text.secondary">
             Interview Intelligence System
@@ -157,7 +157,8 @@ function LoginPage() {
                 {loading ? <CircularProgress size={22} color="inherit" /> : 'Sign In'}
               </Button>
 
-              <Divider sx={{ my: 3 }}>or</Divider>
+              {/* Google OAuth temporarily disabled */}
+              {/* <Divider sx={{ my: 3 }}>or</Divider>
 
               <Button
                 component="a"
@@ -167,7 +168,7 @@ function LoginPage() {
                 size="large"
               >
                 Continue with Google
-              </Button>
+              </Button> */}
             </Box>
           </CardContent>
         </Card>
