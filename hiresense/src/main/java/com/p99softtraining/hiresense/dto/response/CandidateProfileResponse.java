@@ -17,6 +17,9 @@ public class CandidateProfileResponse {
     private String candidateFullName;
     private List<String> primarySkills;
     private List<String> secondarySkills;
+    private Integer jdMatchScore;
+    private List<String> matchedSkills;
+    private List<String> missingSkills;
     private List<CandidateProjectResponse> projects;
     private ProfileStatus status;
     private LocalDateTime parsedAt;

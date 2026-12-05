@@ -23,6 +23,8 @@ import {
   DialogContent,
   DialogActions,
   Tooltip,
+  FormControlLabel,
+  Checkbox,
 } from '@mui/material';
 import {
   EmojiEvents,
@@ -34,7 +36,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { PageHeader, StatusBadge, EmptyState } from '../../components/ui';
 import { getRankings, getOverallRankings } from '../../api/rankingApi';
-import { getRounds } from '../../api/roundApi';
+import { getRounds, shortlistCandidates } from '../../api/roundApi';
 import { updateCandidateDecision } from '../../api/candidateApi';
 import { getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 import { tokens } from '../../theme/theme';
@@ -67,7 +69,12 @@ function AdminRankingsPage() {
   const [decisionTarget, setDecisionTarget] = useState(null);
   const [decisionStatus, setDecisionStatus] = useState('SELECTED');
   const [decisionNotes, setDecisionNotes] = useState('');
+  const [sendEmail, setSendEmail] = useState(true);
   const [savingDecision, setSavingDecision] = useState(false);
+
+  // Round-by-round shortlisting state
+  const [selectedForShortlist, setSelectedForShortlist] = useState([]);
+  const [shortlisting, setShortlisting] = useState(false);
 
   const loadOverall = useCallback(async () => {
     try {
@@ -120,6 +127,7 @@ function AdminRankingsPage() {
     setDecisionTarget(candidate);
     setDecisionStatus(defaultStatus);
     setDecisionNotes(candidate.decisionNotes || '');
+    setSendEmail(defaultStatus === 'SELECTED' || defaultStatus === 'REJECTED');
   };
 
   const handleSaveDecision = async () => {
@@ -130,15 +138,50 @@ function AdminRankingsPage() {
         hiringDriveId,
         decisionTarget.candidateId,
         decisionStatus,
-        decisionNotes
+        decisionNotes,
+        sendEmail
       );
-      setSuccess(`Updated decision for ${decisionTarget.fullName} to ${decisionStatus}.`);
+      setSuccess(
+        `Updated decision for ${decisionTarget.fullName} to ${decisionStatus}` +
+        (sendEmail && decisionStatus !== 'INTERVIEW_COMPLETED' ? ' (email queued).' : '.')
+      );
       setDecisionTarget(null);
       await loadOverall();
     } catch (err) {
       setError(err.response?.data || 'Failed to update decision.');
     } finally {
       setSavingDecision(false);
+    }
+  };
+
+  const toggleShortlistSelection = (candidateId) => {
+    setSelectedForShortlist((prev) =>
+      prev.includes(candidateId) ? prev.filter((id) => id !== candidateId) : [...prev, candidateId]
+    );
+  };
+
+  const handleShortlistSelected = async (notifyByEmail) => {
+    if (!selectedRound || selectedForShortlist.length === 0) return;
+    setShortlisting(true);
+    try {
+      const currentIdx = rounds.findIndex((r) => r.id === selectedRound);
+      const nextRound = currentIdx >= 0 && currentIdx + 1 < rounds.length ? rounds[currentIdx + 1] : null;
+      await shortlistCandidates(hiringDriveId, selectedRound, {
+        candidateIds: selectedForShortlist,
+        nextRoundId: nextRound ? nextRound.id : null,
+        sendEmail: notifyByEmail,
+      });
+      setSuccess(
+        `Shortlisted ${selectedForShortlist.length} candidate(s)` +
+        (notifyByEmail ? ' and queued email notifications.' : '.')
+      );
+      setSelectedForShortlist([]);
+      const res = await getRankings(hiringDriveId, selectedRound);
+      setRoundRankings(res.data);
+    } catch (err) {
+      setError(err.response?.data || 'Failed to shortlist candidates.');
+    } finally {
+      setShortlisting(false);
     }
   };
 
@@ -334,40 +377,73 @@ function AdminRankingsPage() {
           description="Scores appear here once interviewers submit their sessions for the selected round."
         />
       ) : (
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell width={80}>Rank</TableCell>
-                <TableCell>Candidate</TableCell>
-                <TableCell>Email</TableCell>
-                <TableCell align="right">Round Score</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {roundRankings.map((r) => {
-                const medalColor = r.rank <= 3 ? MEDAL_COLORS[r.rank - 1] : null;
-                return (
-                  <TableRow key={r.candidateId}>
-                    <TableCell>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontWeight: 700 }}>
-                        {medalColor && <EmojiEvents sx={{ fontSize: 16, color: medalColor }} />}
-                        #{r.rank}
-                      </Box>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" fontWeight={600}>{r.fullName}</Typography>
-                    </TableCell>
-                    <TableCell>{r.email}</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                      {r.roundScore.toFixed(1)}%
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        <Box>
+          {selectedForShortlist.length > 0 && (
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, p: 1.5, borderRadius: 2, bgcolor: tokens.muted, border: `1px solid ${tokens.border}` }}>
+              <Typography variant="body2" fontWeight={600}>
+                {selectedForShortlist.length} candidate(s) selected for shortlisting
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Button size="small" variant="outlined" disabled={shortlisting} onClick={() => handleShortlistSelected(false)}>
+                  Shortlist Only
+                </Button>
+                <Button size="small" variant="contained" disabled={shortlisting} onClick={() => handleShortlistSelected(true)}>
+                  Shortlist &amp; Queue Email
+                </Button>
+              </Box>
+            </Box>
+          )}
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell width={44} />
+                  <TableCell width={80}>Rank</TableCell>
+                  <TableCell>Candidate</TableCell>
+                  <TableCell>Email</TableCell>
+                  <TableCell>Shortlist Status</TableCell>
+                  <TableCell align="right">Round Score</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {roundRankings.map((r) => {
+                  const medalColor = r.rank <= 3 ? MEDAL_COLORS[r.rank - 1] : null;
+                  const isChecked = selectedForShortlist.includes(r.candidateId);
+                  return (
+                    <TableRow key={r.candidateId}>
+                      <TableCell padding="checkbox">
+                        <Checkbox
+                          size="small"
+                          checked={isChecked}
+                          onChange={() => toggleShortlistSelection(r.candidateId)}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontWeight: 700 }}>
+                          {medalColor && <EmojiEvents sx={{ fontSize: 16, color: medalColor }} />}
+                          #{r.rank}
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2" fontWeight={600}>{r.fullName}</Typography>
+                      </TableCell>
+                      <TableCell>{r.email}</TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          label={r.shortlisted ? 'Shortlisted' : 'Pending'}
+                          variant={r.shortlisted ? 'success' : 'neutral'}
+                        />
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                        {r.roundScore.toFixed(1)}%
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Box>
       )}
 
       {/* Human-in-the-Loop Decision Dialog */}
@@ -398,7 +474,24 @@ function AdminRankingsPage() {
             placeholder="Summarize evidence or reasoning for this decision..."
             value={decisionNotes}
             onChange={(e) => setDecisionNotes(e.target.value)}
+            sx={{ mb: 1.5 }}
           />
+          {decisionStatus !== 'INTERVIEW_COMPLETED' && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={sendEmail}
+                  onChange={(e) => setSendEmail(e.target.checked)}
+                />
+              }
+              label={
+                <Typography variant="body2">
+                  Queue email notification to {decisionTarget?.email}
+                </Typography>
+              }
+            />
+          )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button variant="outlined" onClick={() => setDecisionTarget(null)}>Cancel</Button>

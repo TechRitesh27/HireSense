@@ -11,6 +11,8 @@ import LoginPage from './pages/auth/LoginPage';
 import SetupPage from './pages/auth/SetupPage';
 import OAuthCallbackPage from './pages/auth/OAuthCallbackPage';
 
+const PublicApplyPage = React.lazy(() => import('./pages/public/PublicApplyPage'));
+
 // Shared
 import UnauthorizedPage from './pages/UnauthorizedPage';
 
@@ -50,6 +52,7 @@ function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/setup" element={<SetupPage />} />
               <Route path="/oauth-callback" element={<OAuthCallbackPage />} />
+              <Route path="/apply/:slug" element={<PublicApplyPage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
               {/* Default redirect */}

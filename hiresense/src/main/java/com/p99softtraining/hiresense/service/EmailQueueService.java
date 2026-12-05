@@ -1,0 +1,105 @@
+package com.p99softtraining.hiresense.service;
+
+import com.p99softtraining.hiresense.entity.Candidate;
+import com.p99softtraining.hiresense.entity.EmailMessage;
+import com.p99softtraining.hiresense.entity.HiringDrive;
+import com.p99softtraining.hiresense.enums.CandidateStatus;
+import com.p99softtraining.hiresense.enums.EmailStatus;
+import com.p99softtraining.hiresense.repository.EmailMessageRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class EmailQueueService {
+
+    private final EmailMessageRepository emailMessageRepository;
+
+    @Transactional
+    public EmailMessage enqueue(
+            UUID companyId,
+            String recipientEmail,
+            String recipientName,
+            String subject,
+            String body
+    ) {
+        EmailMessage msg = new EmailMessage();
+        msg.setCompanyId(companyId);
+        msg.setRecipientEmail(recipientEmail);
+        msg.setRecipientName(recipientName);
+        msg.setSubject(subject);
+        msg.setBody(body);
+        msg.setStatus(EmailStatus.PENDING);
+        msg.setRetryCount(0);
+        msg.setMaxRetries(3);
+        msg.setNextRetryAt(LocalDateTime.now());
+
+        EmailMessage saved = emailMessageRepository.save(msg);
+        log.info("Enqueued email [id={}] to={} subject='{}'", saved.getId(), recipientEmail, subject);
+        return saved;
+    }
+
+    @Transactional
+    public void enqueueCandidateDecisionEmail(Candidate candidate, CandidateStatus status, String decisionNotes) {
+        if (status != CandidateStatus.SELECTED && status != CandidateStatus.REJECTED) {
+            return;
+        }
+
+        HiringDrive drive = candidate.getHiringDrive();
+        String companyName = drive.getCompany().getName();
+        String driveTitle = drive.getTitle();
+        String candidateName = candidate.getFullName();
+
+        String subject;
+        String body;
+
+        if (status == CandidateStatus.SELECTED) {
+            subject = String.format("Congratulations! Next steps for %s at %s", driveTitle, companyName);
+            body = String.format(
+                    "Hi %s,%n%n" +
+                    "We are pleased to inform you that you have been SELECTED for %s at %s.%n%n" +
+                    "%s" +
+                    "Our recruitment team will reach out shortly with the next steps.%n%n" +
+                    "Best regards,%n%s Hiring Team",
+                    candidateName,
+                    driveTitle,
+                    companyName,
+                    (decisionNotes != null && !decisionNotes.isBlank())
+                            ? "Feedback / Notes: " + decisionNotes.trim() + "\n\n"
+                            : "",
+                    companyName
+            );
+        } else {
+            subject = String.format("Update on your application for %s at %s", driveTitle, companyName);
+            body = String.format(
+                    "Hi %s,%n%n" +
+                    "Thank you for taking the time to interview for %s at %s.%n%n" +
+                    "After careful consideration, we will not be moving forward with your application at this time.%n%n" +
+                    "%s" +
+                    "We appreciate your interest and wish you the very best in your career.%n%n" +
+                    "Best regards,%n%s Hiring Team",
+                    candidateName,
+                    driveTitle,
+                    companyName,
+                    (decisionNotes != null && !decisionNotes.isBlank())
+                            ? "Feedback / Notes: " + decisionNotes.trim() + "\n\n"
+                            : "",
+                    companyName
+            );
+        }
+
+        enqueue(
+                drive.getCompany().getId(),
+                candidate.getEmail(),
+                candidateName,
+                subject,
+                body
+        );
+    }
+}

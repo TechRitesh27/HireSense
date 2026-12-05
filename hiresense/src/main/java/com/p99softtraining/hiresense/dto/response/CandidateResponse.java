@@ -35,4 +35,6 @@ public class CandidateResponse {
     private CandidateStatus status;
 
     private String decisionNotes;
+
+    private Integer jdMatchScore;
 }

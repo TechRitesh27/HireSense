@@ -16,6 +16,13 @@ public interface InterviewerAssignmentRepository extends JpaRepository<Interview
             UUID candidateId
     );
 
+    boolean existsByHiringDriveIdAndInterviewRoundIdAndInterviewerIdAndCandidateId(
+            UUID hiringDriveId,
+            UUID interviewRoundId,
+            UUID interviewerId,
+            UUID candidateId
+    );
+
     List<InterviewerAssignment> findByHiringDriveIdOrderByCreatedAtDesc(UUID hiringDriveId);
 
     List<InterviewerAssignment> findByInterviewerIdAndHiringDrive_Company_IdOrderByCreatedAtDesc(

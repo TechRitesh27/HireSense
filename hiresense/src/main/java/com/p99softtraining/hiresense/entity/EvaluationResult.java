@@ -32,4 +32,7 @@ public class EvaluationResult extends BaseEntity {
 
     @Column(nullable = false)
     private Double totalScore = 0.0;
+
+    @Column(nullable = false)
+    private boolean shortlisted = false;
 }

@@ -14,4 +14,5 @@ public class RankedCandidateResponse {
     private String fullName;
     private String email;
     private double roundScore;
+    private boolean shortlisted;
 }

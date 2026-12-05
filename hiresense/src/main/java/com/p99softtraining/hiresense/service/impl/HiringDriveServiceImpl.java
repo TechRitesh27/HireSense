@@ -53,6 +53,9 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         hiringDrive.setCompany(company);
         hiringDrive.setTitle(request.getTitle());
         hiringDrive.setDescription(request.getDescription());
+        hiringDrive.setJobDescription(request.getJobDescription());
+        hiringDrive.setRequiredSkills(request.getRequiredSkills());
+        hiringDrive.setPublicSlug(generateSlug(request.getTitle()));
         hiringDrive.setStatus(HiringDriveStatus.DRAFT);
         hiringDrive.setStartDate(request.getStartDate());
         hiringDrive.setEndDate(request.getEndDate());
@@ -241,9 +244,26 @@ public class HiringDriveServiceImpl implements HiringDriveService {
                 .companyName(company.getName())
                 .title(hiringDrive.getTitle())
                 .description(hiringDrive.getDescription())
+                .jobDescription(hiringDrive.getJobDescription())
+                .requiredSkills(hiringDrive.getRequiredSkills())
+                .publicSlug(hiringDrive.getPublicSlug())
                 .status(hiringDrive.getStatus())
                 .startDate(hiringDrive.getStartDate())
                 .endDate(hiringDrive.getEndDate())
                 .build();
+    }
+
+    private String generateSlug(String title) {
+        String base = (title == null ? "drive" : title)
+                .toLowerCase()
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-|-$", "");
+        if (base.length() > 40) {
+            base = base.substring(0, 40);
+        }
+        if (base.isBlank()) {
+            base = "drive";
+        }
+        return base + "-" + UUID.randomUUID().toString().substring(0, 6);
     }
 }

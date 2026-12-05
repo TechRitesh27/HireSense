@@ -77,14 +77,15 @@ public class AssignmentServiceImpl implements AssignmentService {
             validateInterviewerRole(interviewer, interviewerId);
             validateInterviewerBelongsToCompany(interviewer, company.getId(), interviewerId);
 
-            if (assignmentRepository.existsByHiringDriveIdAndInterviewerIdAndCandidateId(
-                    hiringDriveId, interviewerId, candidateId)) {
+            if (assignmentRepository.existsByHiringDriveIdAndInterviewRoundIdAndInterviewerIdAndCandidateId(
+                    hiringDriveId, round.getId(), interviewerId, candidateId)) {
                 throw new ResourceAlreadyExistsException(
-                        "Interviewer " + interviewerId + " is already assigned to this candidate");
+                        "Interviewer " + interviewerId + " is already assigned to this candidate for this round");
             }
 
             InterviewerAssignment assignment = new InterviewerAssignment();
             assignment.setHiringDrive(hiringDrive);
+            assignment.setInterviewRound(round);
             assignment.setInterviewer(interviewer);
             assignment.setCandidate(candidate);
 

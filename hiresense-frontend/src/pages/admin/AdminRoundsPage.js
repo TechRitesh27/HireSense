@@ -9,15 +9,18 @@ import { Add, MeetingRoom } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { getRounds, createRound } from '../../api/roundApi';
+import { getRounds, createRound, recordBulkRoundScores } from '../../api/roundApi';
+import { getCandidates } from '../../api/candidateApi';
 
 const ROUND_TYPE_COLORS = {
   TECHNICAL: 'primary',
   HR: 'secondary',
+  ASSESSMENT: 'info',
+  GD: 'warning',
   CUSTOM: 'default',
 };
 
-const ROUND_TYPES = ['TECHNICAL', 'HR', 'CUSTOM'];
+const ROUND_TYPES = ['TECHNICAL', 'HR', 'ASSESSMENT', 'GD', 'CUSTOM'];
 
 function AdminRoundsPage() {
   const { hiringDriveId } = useParams();
@@ -28,6 +31,11 @@ function AdminRoundsPage() {
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [scoreRound, setScoreRound] = useState(null);
+  const [driveCandidates, setDriveCandidates] = useState([]);
+  const [scoreInputs, setScoreInputs] = useState({});
+  const [savingScores, setSavingScores] = useState(false);
+  const [scoreSuccess, setScoreSuccess] = useState('');
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
     defaultValues: { roundType: 'TECHNICAL' },
@@ -50,7 +58,11 @@ function AdminRoundsPage() {
   const handleCreate = async (data) => {
     setSubmitting(true);
     try {
-      await createRound(hiringDriveId, data);
+      await createRound(hiringDriveId, {
+        ...data,
+        roundOrder: data.roundOrder ? parseInt(data.roundOrder, 10) : rounds.length + 1,
+        cutoffScore: data.cutoffScore ? parseFloat(data.cutoffScore) : 0,
+      });
       reset({ roundType: 'TECHNICAL' });
       setCreateOpen(false);
       fetchRounds();
@@ -58,6 +70,34 @@ function AdminRoundsPage() {
       setError(err.response?.data || 'Failed to create round.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openBulkScoreDialog = async (round) => {
+    setScoreRound(round);
+    setScoreInputs({});
+    try {
+      const res = await getCandidates(hiringDriveId);
+      setDriveCandidates(res.data);
+    } catch {
+      setError('Failed to load candidates for scoring.');
+    }
+  };
+
+  const handleSaveBulkScores = async () => {
+    const entries = Object.entries(scoreInputs)
+      .filter(([, val]) => val !== '' && !Number.isNaN(Number(val)))
+      .map(([candidateId, val]) => ({ candidateId, score: Number(val) }));
+    if (entries.length === 0) return;
+    setSavingScores(true);
+    try {
+      await recordBulkRoundScores(hiringDriveId, scoreRound.id, entries);
+      setScoreSuccess(`Recorded ${entries.length} score(s) for ${scoreRound.name}.`);
+      setScoreRound(null);
+    } catch (err) {
+      setError(err.response?.data || 'Failed to save bulk scores.');
+    } finally {
+      setSavingScores(false);
     }
   };
 
@@ -78,6 +118,7 @@ function AdminRoundsPage() {
       </Box>
 
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {scoreSuccess && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setScoreSuccess('')}>{scoreSuccess}</Alert>}
 
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
@@ -107,14 +148,23 @@ function AdminRoundsPage() {
                   </Box>
                   <Box>
                     <Typography fontWeight={600}>{round.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">{round.id}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Order #{round.roundOrder || index + 1} · Cutoff: {round.cutoffScore ?? 0}%
+                    </Typography>
                   </Box>
                 </Box>
-                <Chip
-                  label={round.roundType}
-                  color={ROUND_TYPE_COLORS[round.roundType] || 'default'}
-                  size="small"
-                />
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  {(round.roundType === 'ASSESSMENT' || round.roundType === 'GD') && (
+                    <Button size="small" variant="outlined" onClick={() => openBulkScoreDialog(round)}>
+                      Record Scores
+                    </Button>
+                  )}
+                  <Chip
+                    label={round.roundType}
+                    color={ROUND_TYPE_COLORS[round.roundType] || 'default'}
+                    size="small"
+                  />
+                </Box>
               </CardContent>
             </Card>
           ))}
@@ -145,12 +195,58 @@ function AdminRoundsPage() {
                 <MenuItem key={t} value={t}>{t}</MenuItem>
               ))}
             </TextField>
+            <TextField
+              label="Round Order"
+              type="number"
+              fullWidth
+              defaultValue={rounds.length + 1}
+              {...register('roundOrder')}
+            />
+            <TextField
+              label="Cutoff Score (%)"
+              type="number"
+              fullWidth
+              defaultValue={0}
+              {...register('cutoffScore')}
+            />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => { setCreateOpen(false); reset({ roundType: 'TECHNICAL' }); }}>Cancel</Button>
           <Button variant="contained" onClick={handleSubmit(handleCreate)} disabled={submitting}>
             {submitting ? <CircularProgress size={18} /> : 'Create'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Bulk Score Dialog for ASSESSMENT / GD rounds */}
+      <Dialog open={Boolean(scoreRound)} onClose={() => setScoreRound(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>Record Scores — {scoreRound?.name} ({scoreRound?.roundType})</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 1 }}>
+            {driveCandidates.map((c) => (
+              <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" fontWeight={500} noWrap>{c.fullName}</Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap>{c.email}</Typography>
+                </Box>
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Score (0-100)"
+                  inputProps={{ min: 0, max: 100 }}
+                  value={scoreInputs[c.id] ?? ''}
+                  onChange={(e) => setScoreInputs((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                  sx={{ width: 140 }}
+                />
+              </Box>
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button variant="outlined" onClick={() => setScoreRound(null)}>Cancel</Button>
+          <Button variant="contained" disabled={savingScores} onClick={handleSaveBulkScores}>
+            {savingScores ? 'Saving...' : 'Save Scores'}
           </Button>
         </DialogActions>
       </Dialog>

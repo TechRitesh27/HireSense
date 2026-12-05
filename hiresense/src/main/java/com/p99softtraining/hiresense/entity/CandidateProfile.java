@@ -25,6 +25,15 @@ public class CandidateProfile extends BaseEntity {
     @Column(length = 2000)
     private String secondarySkills;
 
+    @Column(name = "jd_match_score")
+    private Integer jdMatchScore;
+
+    @Column(name = "matched_skills", length = 2000)
+    private String matchedSkills;
+
+    @Column(name = "missing_skills", length = 2000)
+    private String missingSkills;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private ProfileStatus status;

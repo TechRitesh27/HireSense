@@ -110,7 +110,11 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
                 secondarySkillsStr = secondarySkillsStr.substring(0, 1997) + "...";
             }
             profile.setSecondarySkills(secondarySkillsStr);
-            
+
+            // Compute deterministic JD Match Score if drive has requiredSkills
+            computeJdMatch(profile, candidate.getHiringDrive().getRequiredSkills(),
+                    result.primarySkills(), result.secondarySkills());
+
             profile.setStatus(ProfileStatus.PARSED);
             profile.setParsedAt(LocalDateTime.now());
 
@@ -187,12 +191,9 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
                         .filter(s -> !s.isEmpty())
                         .toList();
 
-        List<String> secondarySkills = profile.getSecondarySkills() == null || profile.getSecondarySkills().isBlank()
-                ? List.of()
-                : Arrays.stream(profile.getSecondarySkills().split(","))
-                        .map(String::trim)
-                        .filter(s -> !s.isEmpty())
-                        .toList();
+        List<String> secondarySkills = splitCsv(profile.getSecondarySkills());
+        List<String> matchedSkills = splitCsv(profile.getMatchedSkills());
+        List<String> missingSkills = splitCsv(profile.getMissingSkills());
 
         List<CandidateProjectResponse> projects = profile.getProjects() == null
                 ? List.of()
@@ -211,9 +212,55 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
                 .candidateFullName(profile.getCandidate().getFullName())
                 .primarySkills(primarySkills)
                 .secondarySkills(secondarySkills)
+                .jdMatchScore(profile.getJdMatchScore())
+                .matchedSkills(matchedSkills)
+                .missingSkills(missingSkills)
                 .projects(projects)
                 .status(profile.getStatus())
                 .parsedAt(profile.getParsedAt())
                 .build();
+    }
+
+    private List<String> splitCsv(String csv) {
+        if (csv == null || csv.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(csv.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+    }
+
+    private void computeJdMatch(
+            CandidateProfile profile,
+            String requiredSkillsCsv,
+            List<String> primarySkills,
+            List<String> secondarySkills
+    ) {
+        List<String> required = splitCsv(requiredSkillsCsv);
+        if (required.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> candidateSkillsLower = new java.util.HashSet<>();
+        if (primarySkills != null) primarySkills.forEach(s -> candidateSkillsLower.add(s.trim().toLowerCase()));
+        if (secondarySkills != null) secondarySkills.forEach(s -> candidateSkillsLower.add(s.trim().toLowerCase()));
+
+        List<String> matched = new java.util.ArrayList<>();
+        List<String> missing = new java.util.ArrayList<>();
+        for (String req : required) {
+            String reqLower = req.toLowerCase();
+            boolean found = candidateSkillsLower.stream()
+                    .anyMatch(cs -> cs.equals(reqLower) || cs.contains(reqLower) || reqLower.contains(cs));
+            if (found) matched.add(req);
+            else missing.add(req);
+        }
+        int score = (int) Math.round((matched.size() * 100.0) / required.size());
+        profile.setJdMatchScore(score);
+        profile.setMatchedSkills(truncate(String.join(", ", matched), 2000));
+        profile.setMissingSkills(truncate(String.join(", ", missing), 2000));
+    }
+
+    private String truncate(String s, int max) {
+        return s.length() > max ? s.substring(0, max - 3) + "..." : s;
     }
 }

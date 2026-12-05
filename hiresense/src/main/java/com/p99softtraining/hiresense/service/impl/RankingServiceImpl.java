@@ -75,6 +75,7 @@ public class RankingServiceImpl implements RankingService {
                     .fullName(r.getCandidate().getFullName())
                     .email(r.getCandidate().getEmail())
                     .roundScore(r.getTotalScore() != null ? r.getTotalScore() : 0.0)
+                    .shortlisted(r.isShortlisted())
                     .build());
         }
         return ranked;

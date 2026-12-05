@@ -23,6 +23,15 @@ public class HiringDrive extends BaseEntity {
     @Column(length = 1000)
     private String description;
 
+    @Column(name = "job_description", columnDefinition = "TEXT")
+    private String jobDescription;
+
+    @Column(name = "required_skills", length = 2000)
+    private String requiredSkills;
+
+    @Column(name = "public_slug", unique = true, length = 120)
+    private String publicSlug;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private HiringDriveStatus status;

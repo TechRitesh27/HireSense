@@ -151,6 +151,12 @@
 			<artifactId>spring-boot-starter-oauth2-client</artifactId>
 		</dependency>
 
+		<!-- Simple SMTP Email Support -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
+		</dependency>
+
 		<!-- Apache PDFBox — PDF text extraction for resume parsing -->
 		<dependency>
 			<groupId>org.apache.pdfbox</groupId>

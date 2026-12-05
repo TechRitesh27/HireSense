@@ -6,6 +6,7 @@ import com.p99softtraining.hiresense.dto.response.CandidateResponse;
 import com.p99softtraining.hiresense.dto.response.ExcelUploadResponse;
 import com.p99softtraining.hiresense.dto.response.RowErrorResponse;
 import com.p99softtraining.hiresense.entity.Candidate;
+import com.p99softtraining.hiresense.entity.CandidateProfile;
 import com.p99softtraining.hiresense.entity.Company;
 import com.p99softtraining.hiresense.entity.HiringDrive;
 import com.p99softtraining.hiresense.enums.CandidateStatus;
@@ -15,13 +16,16 @@ import com.p99softtraining.hiresense.mapper.CandidateMapper;
 import com.p99softtraining.hiresense.parser.CandidateFileParser;
 import com.p99softtraining.hiresense.parser.ParsedCandidateData;
 import com.p99softtraining.hiresense.parser.ParsedRow;
+import com.p99softtraining.hiresense.repository.CandidateProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.service.CandidateService;
+import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import com.p99softtraining.hiresense.service.SpreadsheetDownloader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
@@ -33,8 +37,10 @@ import java.util.UUID;
 public class CandidateServiceImpl implements CandidateService {
 
     private final CandidateRepository candidateRepository;
+    private final CandidateProfileRepository profileRepository;
     private final HiringDriveRepository hiringDriveRepository;
     private final SecurityService securityService;
+    private final EmailQueueService emailQueueService;
     private final CandidateMapper candidateMapper;
     private final List<CandidateFileParser> fileParsers;
     private final List<SpreadsheetDownloader> spreadsheetDownloaders;
@@ -66,11 +72,33 @@ public class CandidateServiceImpl implements CandidateService {
 
         return candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDrive.getId())
                 .stream()
-                .map(candidateMapper::toResponse)
+                .map(c -> {
+                    CandidateResponse base = candidateMapper.toResponse(c);
+                    Integer matchScore = profileRepository.findByCandidateId(c.getId())
+                            .map(CandidateProfile::getJdMatchScore)
+                            .orElse(null);
+                    return CandidateResponse.builder()
+                            .id(base.getId())
+                            .hiringDriveId(base.getHiringDriveId())
+                            .hiringDriveTitle(base.getHiringDriveTitle())
+                            .fullName(base.getFullName())
+                            .email(base.getEmail())
+                            .phone(base.getPhone())
+                            .collegeName(base.getCollegeName())
+                            .degree(base.getDegree())
+                            .branch(base.getBranch())
+                            .graduationYear(base.getGraduationYear())
+                            .resumeUrl(base.getResumeUrl())
+                            .status(base.getStatus())
+                            .decisionNotes(base.getDecisionNotes())
+                            .jdMatchScore(matchScore)
+                            .build();
+                })
                 .toList();
     }
 
     @Override
+    @Transactional
     public CandidateResponse updateCandidateDecision(
             UUID hiringDriveId,
             UUID candidateId,
@@ -94,7 +122,13 @@ public class CandidateServiceImpl implements CandidateService {
 
         candidate.setStatus(targetStatus);
         candidate.setDecisionNotes(request.getDecisionNotes());
-        return candidateMapper.toResponse(candidateRepository.save(candidate));
+        Candidate saved = candidateRepository.save(candidate);
+
+        if (request.isSendEmail() && (targetStatus == CandidateStatus.SELECTED || targetStatus == CandidateStatus.REJECTED)) {
+            emailQueueService.enqueueCandidateDecisionEmail(saved, targetStatus, request.getDecisionNotes());
+        }
+
+        return candidateMapper.toResponse(saved);
     }
 
     private HiringDrive getCompanyHiringDrive(UUID hiringDriveId) {

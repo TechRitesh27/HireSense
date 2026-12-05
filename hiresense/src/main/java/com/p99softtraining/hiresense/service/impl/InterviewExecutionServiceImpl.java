@@ -89,12 +89,15 @@ public class InterviewExecutionServiceImpl implements InterviewExecutionService 
         session.setDifficultyLevel(request.getDifficultyLevel());
         session.setQuestionCount(request.getQuestionCount());
 
-        // 7. Call AiQuestionGenerator.generate(primarySkills, secondarySkills, difficulty, count)
+        // 7. Call AiQuestionGenerator with JD context + candidate skills
         List<String> primarySkills = parseSkills(profile.getPrimarySkills());
         List<String> secondarySkills = parseSkills(profile.getSecondarySkills());
+        HiringDrive drive = session.getInterviewRound().getHiringDrive();
+        List<String> requiredSkills = parseSkills(drive.getRequiredSkills());
 
         List<GeneratedQuestion> generatedQuestions = aiQuestionGenerator.generate(
-                primarySkills, secondarySkills, request.getDifficultyLevel(), request.getQuestionCount());
+                primarySkills, secondarySkills, requiredSkills, drive.getJobDescription(),
+                request.getDifficultyLevel(), request.getQuestionCount());
 
         // 8. Persist each GeneratedQuestion as an InterviewQuestion with source=AI_GENERATED
         for (GeneratedQuestion gq : generatedQuestions) {

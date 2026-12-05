@@ -16,6 +16,10 @@ public class CreateHiringDriveRequest {
 
     private String description;
 
+    private String jobDescription;
+
+    private String requiredSkills;
+
     @NotNull
     private LocalDate startDate;
 

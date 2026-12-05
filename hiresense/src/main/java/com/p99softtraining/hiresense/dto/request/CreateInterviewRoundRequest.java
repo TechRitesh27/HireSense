@@ -15,4 +15,8 @@ public class CreateInterviewRoundRequest {
 
     @NotNull(message = "Round type must not be null")
     private RoundType roundType;
+
+    private Integer roundOrder = 1;
+
+    private Double cutoffScore = 0.0;
 }

@@ -1,6 +1,8 @@
 package com.p99softtraining.hiresense.controller;
 
+import com.p99softtraining.hiresense.dto.request.BulkRoundScoreRequest;
 import com.p99softtraining.hiresense.dto.request.CreateInterviewRoundRequest;
+import com.p99softtraining.hiresense.dto.request.ShortlistCandidatesRequest;
 import com.p99softtraining.hiresense.dto.response.InterviewRoundResponse;
 import com.p99softtraining.hiresense.service.InterviewRoundService;
 import jakarta.validation.Valid;
@@ -11,6 +13,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -40,5 +43,27 @@ public class InterviewRoundController {
         return ResponseEntity.ok(
                 interviewRoundService.getRoundsForHiringDrive(hiringDriveId)
         );
+    }
+
+    @PostMapping("/{roundId}/shortlist")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Map<String, Integer>> shortlistCandidates(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID roundId,
+            @Valid @RequestBody ShortlistCandidatesRequest request
+    ) {
+        int shortlistedCount = interviewRoundService.shortlistCandidates(hiringDriveId, roundId, request);
+        return ResponseEntity.ok(Map.of("shortlistedCount", shortlistedCount));
+    }
+
+    @PostMapping("/{roundId}/scores")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Map<String, Integer>> recordBulkRoundScores(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID roundId,
+            @Valid @RequestBody BulkRoundScoreRequest request
+    ) {
+        int savedCount = interviewRoundService.recordBulkRoundScores(hiringDriveId, roundId, request);
+        return ResponseEntity.ok(Map.of("savedCount", savedCount));
     }
 }

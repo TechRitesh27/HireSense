@@ -29,4 +29,10 @@ public class InterviewRound extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private RoundType roundType;
+
+    @Column(name = "round_order", nullable = false)
+    private Integer roundOrder = 1;
+
+    @Column(name = "cutoff_score")
+    private Double cutoffScore = 0.0;
 }

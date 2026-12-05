@@ -123,7 +123,7 @@ function AdminHiringDrivesPage() {
                     ))}
                   </TextField>
                 </CardContent>
-                <CardActions sx={{ px: 2, pb: 2 }}>
+                <CardActions sx={{ px: 2, pb: 2, justifyContent: 'space-between' }}>
                   <Button
                     size="small"
                     endIcon={<ArrowForward />}
@@ -131,6 +131,18 @@ function AdminHiringDrivesPage() {
                   >
                     View Candidates
                   </Button>
+                  {drive.publicSlug && drive.status === 'ACTIVE' && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => {
+                        const url = `${window.location.origin}/apply/${drive.publicSlug}`;
+                        navigator.clipboard?.writeText(url);
+                      }}
+                    >
+                      Copy Apply Link
+                    </Button>
+                  )}
                 </CardActions>
               </Card>
             </Grid>
@@ -154,8 +166,22 @@ function AdminHiringDrivesPage() {
               label="Description"
               fullWidth
               multiline
-              rows={3}
+              rows={2}
               {...register('description')}
+            />
+            <TextField
+              label="Job Description (used for AI questions & JD Match)"
+              fullWidth
+              multiline
+              rows={3}
+              placeholder="Paste role responsibilities and expectations..."
+              {...register('jobDescription')}
+            />
+            <TextField
+              label="Required Skills (comma-separated)"
+              fullWidth
+              placeholder="e.g. Java, Spring Boot, PostgreSQL, React"
+              {...register('requiredSkills')}
             />
             <TextField
               label="Start Date"

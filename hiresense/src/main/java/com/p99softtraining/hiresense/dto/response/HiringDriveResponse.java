@@ -21,6 +21,12 @@ public class HiringDriveResponse {
 
     private String description;
 
+    private String jobDescription;
+
+    private String requiredSkills;
+
+    private String publicSlug;
+
     private HiringDriveStatus status;
 
     private LocalDate startDate;

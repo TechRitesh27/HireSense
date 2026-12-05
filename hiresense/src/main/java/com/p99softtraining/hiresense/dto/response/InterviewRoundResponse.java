@@ -14,4 +14,6 @@ public class InterviewRoundResponse {
     private UUID hiringDriveId;
     private String name;
     private RoundType roundType;
+    private Integer roundOrder;
+    private Double cutoffScore;
 }

@@ -28,9 +28,10 @@ public class AiQuestionGenerator {
      * Kept package-private so unit tests can assert on its content.
      */
     static final String SYSTEM_PROMPT =
-            "You are an interview question generator. Given primary skills, secondary skills, " +
-            "difficulty level, and a count, generate exactly {count} interview questions. " +
-            "Allocate ~80% of questions to primary skills and ~20% to secondary skills. " +
+            "You are an interview question generator. Given job description context, JD required skills, " +
+            "candidate primary skills, secondary skills, difficulty level, and a count, generate exactly {count} interview questions. " +
+            "When JD required skills or job description are provided, allocate ~70% of questions to JD-required competencies " +
+            "and ~30% to verifying the candidate's resume skills/projects. Otherwise allocate ~80% to primary skills and ~20% to secondary skills. " +
             "Difficulty: EASY=conceptual/definitions, MEDIUM=applied/problem-solving, HARD=deep/system-design. " +
             "Return a JSON array: [{\"questionText\": \"...\", \"skill\": \"...\", \"difficultyLevel\": \"EASY|MEDIUM|HARD\"}]. " +
             "Every element must have a non-blank questionText and a valid difficultyLevel.";
@@ -52,7 +53,18 @@ public class AiQuestionGenerator {
             DifficultyLevel difficulty,
             int count
     ) {
-        String userPrompt = buildUserPrompt(primarySkills, secondarySkills, difficulty, count);
+        return generate(primarySkills, secondarySkills, List.of(), null, difficulty, count);
+    }
+
+    public List<GeneratedQuestion> generate(
+            List<String> primarySkills,
+            List<String> secondarySkills,
+            List<String> requiredSkills,
+            String jobDescription,
+            DifficultyLevel difficulty,
+            int count
+    ) {
+        String userPrompt = buildUserPrompt(primarySkills, secondarySkills, requiredSkills, jobDescription, difficulty, count);
 
         List<GeneratedQuestion> result = callLlm(userPrompt);
 
@@ -76,6 +88,8 @@ public class AiQuestionGenerator {
     private String buildUserPrompt(
             List<String> primarySkills,
             List<String> secondarySkills,
+            List<String> requiredSkills,
+            String jobDescription,
             DifficultyLevel difficulty,
             int count
     ) {
@@ -87,12 +101,22 @@ public class AiQuestionGenerator {
                 ? "(none)"
                 : String.join(", ", secondarySkills);
 
+        String jdSkills = requiredSkills == null || requiredSkills.isEmpty()
+                ? "(not specified)"
+                : String.join(", ", requiredSkills);
+
+        String jdText = (jobDescription == null || jobDescription.isBlank())
+                ? "(not specified)"
+                : jobDescription.strip();
+
         return String.format(
-                "Primary skills: %s%n" +
-                "Secondary skills: %s%n" +
+                "Job Description: %s%n" +
+                "JD Required Skills: %s%n" +
+                "Candidate Primary Skills: %s%n" +
+                "Candidate Secondary Skills: %s%n" +
                 "Difficulty: %s%n" +
                 "Count: %d",
-                primary, secondary, difficulty.name(), count
+                jdText, jdSkills, primary, secondary, difficulty.name(), count
         );
     }
 

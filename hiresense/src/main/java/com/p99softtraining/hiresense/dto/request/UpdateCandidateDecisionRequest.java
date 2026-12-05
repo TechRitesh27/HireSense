@@ -15,4 +15,6 @@ public class UpdateCandidateDecisionRequest {
 
     @Size(max = 1000, message = "Decision notes must not exceed 1000 characters")
     private String decisionNotes;
+
+    private boolean sendEmail = false;
 }
