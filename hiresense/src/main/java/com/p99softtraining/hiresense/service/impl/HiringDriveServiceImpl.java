@@ -2,19 +2,24 @@ package com.p99softtraining.hiresense.service.impl;
 
 import com.p99softtraining.hiresense.config.CacheConfig;
 import com.p99softtraining.hiresense.dto.request.CreateHiringDriveRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateHiringDrivePostRequest;
 import com.p99softtraining.hiresense.dto.request.UpdateHiringDriveStatusRequest;
 import com.p99softtraining.hiresense.dto.response.DriveOperationsResponse;
 import com.p99softtraining.hiresense.dto.response.HiringDriveResponse;
 import com.p99softtraining.hiresense.entity.Candidate;
 import com.p99softtraining.hiresense.entity.Company;
+import com.p99softtraining.hiresense.entity.CreditTransaction;
 import com.p99softtraining.hiresense.entity.HiringDrive;
 import com.p99softtraining.hiresense.entity.InterviewSession;
 import com.p99softtraining.hiresense.entity.User;
 import com.p99softtraining.hiresense.enums.CandidateStatus;
+import com.p99softtraining.hiresense.enums.CreditTransactionType;
 import com.p99softtraining.hiresense.enums.HiringDriveStatus;
 import com.p99softtraining.hiresense.enums.SessionStatus;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
+import com.p99softtraining.hiresense.repository.CompanyRepository;
+import com.p99softtraining.hiresense.repository.CreditTransactionRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.repository.InterviewSessionRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
@@ -38,16 +43,25 @@ import java.util.UUID;
 public class HiringDriveServiceImpl implements HiringDriveService {
 
     private final HiringDriveRepository hiringDriveRepository;
+    private final CompanyRepository companyRepository;
+    private final CreditTransactionRepository creditTransactionRepository;
     private final UserRepository userRepository;
     private final CandidateRepository candidateRepository;
     private final InterviewSessionRepository sessionRepository;
 
     @Override
+    @Transactional
     @CacheEvict(value = CacheConfig.HIRING_DRIVES, allEntries = true)
     public HiringDriveResponse createHiringDrive(CreateHiringDriveRequest request) {
 
         Company company = getCurrentUserCompany();
         validateDateRange(request);
+
+        int currentBalance = company.getCreditBalance() != null ? company.getCreditBalance() : 0;
+        if (currentBalance < 1) {
+            throw new IllegalStateException(
+                    "Insufficient hiring drive credits (balance: 0). Please purchase a subscription pack in Billing & Analytics.");
+        }
 
         HiringDrive hiringDrive = new HiringDrive();
         hiringDrive.setCompany(company);
@@ -56,11 +70,35 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         hiringDrive.setJobDescription(request.getJobDescription());
         hiringDrive.setRequiredSkills(request.getRequiredSkills());
         hiringDrive.setPublicSlug(generateSlug(request.getTitle()));
+        hiringDrive.setPublishedToBoard(request.isPublishedToBoard());
+        hiringDrive.setPostTitle(
+                request.getPostTitle() != null && !request.getPostTitle().isBlank()
+                        ? request.getPostTitle()
+                        : request.getTitle());
+        hiringDrive.setPostSummary(request.getPostSummary());
+        hiringDrive.setLocation(request.getLocation());
+        hiringDrive.setEmploymentType(request.getEmploymentType());
         hiringDrive.setStatus(HiringDriveStatus.DRAFT);
         hiringDrive.setStartDate(request.getStartDate());
         hiringDrive.setEndDate(request.getEndDate());
 
-        return mapHiringDrive(hiringDriveRepository.save(hiringDrive));
+        HiringDrive savedDrive = hiringDriveRepository.save(hiringDrive);
+
+        // Deduct 1 credit and record ledger transaction
+        int newBalance = currentBalance - 1;
+        company.setCreditBalance(newBalance);
+        companyRepository.save(company);
+
+        CreditTransaction tx = new CreditTransaction();
+        tx.setCompany(company);
+        tx.setType(CreditTransactionType.DRIVE_DEBIT);
+        tx.setCreditsDelta(-1);
+        tx.setBalanceAfter(newBalance);
+        tx.setDescription("Created hiring drive: " + savedDrive.getTitle());
+        tx.setHiringDriveId(savedDrive.getId());
+        creditTransactionRepository.save(tx);
+
+        return mapHiringDrive(savedDrive);
     }
 
     @Override
@@ -90,6 +128,32 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         }
 
         hiringDrive.setStatus(request.getStatus());
+        return mapHiringDrive(hiringDriveRepository.save(hiringDrive));
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = CacheConfig.HIRING_DRIVES, allEntries = true)
+    public HiringDriveResponse updatePost(UUID hiringDriveId, UpdateHiringDrivePostRequest request) {
+        Company company = getCurrentUserCompany();
+
+        HiringDrive hiringDrive = hiringDriveRepository.findById(hiringDriveId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
+
+        if (!hiringDrive.getCompany().getId().equals(company.getId())) {
+            throw new ResourceNotFoundException("Hiring drive not found");
+        }
+
+        hiringDrive.setPublishedToBoard(request.isPublishedToBoard());
+        if (request.getPostTitle() != null && !request.getPostTitle().isBlank()) {
+            hiringDrive.setPostTitle(request.getPostTitle().trim());
+        } else if (hiringDrive.getPostTitle() == null || hiringDrive.getPostTitle().isBlank()) {
+            hiringDrive.setPostTitle(hiringDrive.getTitle());
+        }
+        hiringDrive.setPostSummary(request.getPostSummary());
+        hiringDrive.setLocation(request.getLocation());
+        hiringDrive.setEmploymentType(request.getEmploymentType());
+
         return mapHiringDrive(hiringDriveRepository.save(hiringDrive));
     }
 
@@ -247,6 +311,11 @@ public class HiringDriveServiceImpl implements HiringDriveService {
                 .jobDescription(hiringDrive.getJobDescription())
                 .requiredSkills(hiringDrive.getRequiredSkills())
                 .publicSlug(hiringDrive.getPublicSlug())
+                .publishedToBoard(hiringDrive.isPublishedToBoard())
+                .postTitle(hiringDrive.getPostTitle())
+                .postSummary(hiringDrive.getPostSummary())
+                .location(hiringDrive.getLocation())
+                .employmentType(hiringDrive.getEmploymentType())
                 .status(hiringDrive.getStatus())
                 .startDate(hiringDrive.getStartDate())
                 .endDate(hiringDrive.getEndDate())

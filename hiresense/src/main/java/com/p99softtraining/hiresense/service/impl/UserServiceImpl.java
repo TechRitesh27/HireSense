@@ -1,33 +1,54 @@
 package com.p99softtraining.hiresense.service.impl;
 
 import com.p99softtraining.hiresense.config.CacheConfig;
+import com.p99softtraining.hiresense.dto.request.ActivateAccountRequest;
 import com.p99softtraining.hiresense.dto.request.CreateUserRequest;
 import com.p99softtraining.hiresense.dto.request.LoginRequest;
 import com.p99softtraining.hiresense.dto.request.RegisterRequest;
+import com.p99softtraining.hiresense.dto.request.ResendOtpRequest;
+import com.p99softtraining.hiresense.dto.request.SelfRegisterCompanyRequest;
+import com.p99softtraining.hiresense.dto.request.SelfRegisterUserRequest;
 import com.p99softtraining.hiresense.dto.response.AuthResponse;
 import com.p99softtraining.hiresense.dto.response.UserResponse;
+import com.p99softtraining.hiresense.entity.Company;
 import com.p99softtraining.hiresense.entity.User;
+import com.p99softtraining.hiresense.enums.AccountStatus;
 import com.p99softtraining.hiresense.enums.Role;
 import com.p99softtraining.hiresense.exception.ResourceAlreadyExistsException;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
+import com.p99softtraining.hiresense.repository.CompanyRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
 import com.p99softtraining.hiresense.security.JwtService;
+import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
+    private final CompanyRepository companyRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final EmailQueueService emailQueueService;
+
+    @Value("${app.frontend.url:http://localhost:3000}")
+    private String frontendUrl;
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     @Override
     public AuthResponse register(RegisterRequest request) {
@@ -51,6 +72,8 @@ public class UserServiceImpl implements UserService {
         user.setPassword(passwordEncoder.encode(request.getPassword()));
 
         user.setRole(Role.SUPER_ADMIN);
+        user.setEmailVerified(true);
+        user.setAccountStatus(AccountStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
 
@@ -67,6 +90,15 @@ public class UserServiceImpl implements UserService {
                             new BadCredentialsException("Invalid credentials")
                         );
 
+        if (user.getAccountStatus() == AccountStatus.PENDING_ACTIVATION || user.getPassword() == null) {
+            throw new IllegalStateException(
+                    "Account not activated. Please check your email for the activation link or 6-digit OTP.");
+        }
+
+        if (user.getAccountStatus() == AccountStatus.DISABLED) {
+            throw new IllegalStateException("This account has been disabled.");
+        }
+
         boolean passwordMatches = passwordEncoder.matches(
                 loginRequest.getPassword(),
                 user.getPassword()
@@ -82,6 +114,160 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
+    public AuthResponse activateAccount(ActivateAccountRequest request) {
+        User user = userRepository.findByEmail(request.getEmail().trim())
+                .orElseThrow(() -> new ResourceNotFoundException("No account found for this email"));
+
+        if (user.getAccountStatus() == AccountStatus.DISABLED) {
+            throw new IllegalStateException("This account has been disabled.");
+        }
+
+        boolean tokenMatches = request.getInviteToken() != null
+                && !request.getInviteToken().isBlank()
+                && request.getInviteToken().equals(user.getInviteToken());
+
+        boolean otpMatches = request.getOtpCode() != null
+                && !request.getOtpCode().isBlank()
+                && request.getOtpCode().trim().equals(user.getOtpCode());
+
+        if (!tokenMatches && !otpMatches) {
+            throw new IllegalArgumentException("Invalid invite token or OTP code.");
+        }
+
+        if (user.getOtpExpiresAt() == null || user.getOtpExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new IllegalStateException("Verification code has expired. Please request a new OTP.");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setEmailVerified(true);
+        user.setAccountStatus(AccountStatus.ACTIVE);
+        user.setInviteToken(null);
+        user.setOtpCode(null);
+        user.setOtpExpiresAt(null);
+
+        User saved = userRepository.save(user);
+        String jwt = jwtService.generateToken(saved.getEmail(), saved.getRole().name());
+        return buildAuthResponse(jwt, saved);
+    }
+
+    @Override
+    @Transactional
+    public void resendOtp(ResendOtpRequest request) {
+        User user = userRepository.findByEmail(request.getEmail().trim())
+                .orElseThrow(() -> new ResourceNotFoundException("No account found for this email"));
+
+        user.setOtpCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
+        user.setOtpExpiresAt(LocalDateTime.now().plusMinutes(15));
+        if (user.getInviteToken() == null) {
+            user.setInviteToken(UUID.randomUUID().toString());
+        }
+        User saved = userRepository.save(user);
+        emailQueueService.enqueueOtpEmail(saved);
+    }
+
+    @Override
+    @Transactional
+    public AuthResponse registerCompanySelfService(SelfRegisterCompanyRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        if (userRepository.existsByEmail(email)) {
+            throw new ResourceAlreadyExistsException("Email already exists");
+        }
+        if (companyRepository.existsByEmail(email)) {
+            throw new ResourceAlreadyExistsException("Company email already exists");
+        }
+
+        Company company = new Company();
+        company.setName(request.getCompanyName().trim());
+        company.setAddress(request.getCompanyAddress().trim());
+        company.setEmail(email);
+        company.setCreditBalance(3); // 3 free trial drive credits
+        company.setAllowedDomain(extractCorporateDomain(email));
+        Company savedCompany = companyRepository.save(company);
+
+        User admin = new User();
+        admin.setFullName(request.getFullName().trim());
+        admin.setEmail(email);
+        admin.setPassword(passwordEncoder.encode(request.getPassword()));
+        admin.setRole(Role.COMPANY_ADMIN);
+        admin.setCompany(savedCompany);
+        admin.setEmailVerified(true);
+        admin.setAccountStatus(AccountStatus.ACTIVE);
+
+        User savedAdmin = userRepository.save(admin);
+        String token = jwtService.generateToken(savedAdmin.getEmail(), savedAdmin.getRole().name());
+        return buildAuthResponse(token, savedAdmin);
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = CacheConfig.INTERVIEWERS, allEntries = true)
+    public UserResponse registerMemberByDomain(SelfRegisterUserRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        if (userRepository.existsByEmail(email)) {
+            throw new ResourceAlreadyExistsException("Email already exists");
+        }
+
+        String domain = extractCorporateDomain(email);
+        if (domain == null) {
+            throw new IllegalArgumentException(
+                    "Please use your corporate email domain (public email providers like gmail.com cannot auto-join an organization).");
+        }
+
+        Company company = companyRepository.findByAllowedDomainIgnoreCase(domain)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "No organization registered with domain @" + domain + ". Ask your admin to invite you or register your company."));
+
+        User member = new User();
+        member.setFullName(request.getFullName().trim());
+        member.setEmail(email);
+        member.setPassword(passwordEncoder.encode(request.getPassword()));
+        member.setRole(Role.INTERVIEWER);
+        member.setCompany(company);
+        member.setEmailVerified(false);
+        member.setAccountStatus(AccountStatus.PENDING_ACTIVATION);
+        member.setInviteToken(UUID.randomUUID().toString());
+        member.setOtpCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
+        member.setOtpExpiresAt(LocalDateTime.now().plusHours(24));
+
+        User saved = userRepository.save(member);
+        emailQueueService.enqueueAccountInviteEmail(saved, frontendUrl);
+        return mapUser(saved);
+    }
+
+    @Override
+    @Transactional
+    public AuthResponse registerCandidateSelfService(SelfRegisterUserRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        if (userRepository.existsByEmail(email)) {
+            throw new ResourceAlreadyExistsException("Email already exists");
+        }
+
+        User candidate = new User();
+        candidate.setFullName(request.getFullName().trim());
+        candidate.setEmail(email);
+        candidate.setPassword(passwordEncoder.encode(request.getPassword()));
+        candidate.setRole(Role.CANDIDATE);
+        candidate.setEmailVerified(true);
+        candidate.setAccountStatus(AccountStatus.ACTIVE);
+
+        User saved = userRepository.save(candidate);
+        String token = jwtService.generateToken(saved.getEmail(), saved.getRole().name());
+        return buildAuthResponse(token, saved);
+    }
+
+    private String extractCorporateDomain(String email) {
+        if (email == null || !email.contains("@")) return null;
+        String domain = email.substring(email.indexOf('@') + 1).trim().toLowerCase();
+        if (domain.equals("gmail.com") || domain.equals("yahoo.com")
+                || domain.equals("outlook.com") || domain.equals("hotmail.com")) {
+            return null;
+        }
+        return domain;
+    }
+
+    @Override
+    @Transactional
     @CacheEvict(value = CacheConfig.INTERVIEWERS, allEntries = true)
     public UserResponse createInterviewer(CreateUserRequest request) {
 
@@ -98,11 +284,28 @@ public class UserServiceImpl implements UserService {
         User interviewer = new User();
         interviewer.setFullName(request.getFullName());
         interviewer.setEmail(request.getEmail());
-        interviewer.setPassword(passwordEncoder.encode(request.getPassword()));
         interviewer.setRole(Role.INTERVIEWER);
         interviewer.setCompany(companyAdmin.getCompany());
 
-        return mapUser(userRepository.save(interviewer));
+        boolean inviteFlow = request.getPassword() == null || request.getPassword().isBlank();
+        if (inviteFlow) {
+            interviewer.setPassword(null);
+            interviewer.setEmailVerified(false);
+            interviewer.setAccountStatus(AccountStatus.PENDING_ACTIVATION);
+            interviewer.setInviteToken(UUID.randomUUID().toString());
+            interviewer.setOtpCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
+            interviewer.setOtpExpiresAt(LocalDateTime.now().plusHours(24));
+        } else {
+            interviewer.setPassword(passwordEncoder.encode(request.getPassword()));
+            interviewer.setEmailVerified(true);
+            interviewer.setAccountStatus(AccountStatus.ACTIVE);
+        }
+
+        User saved = userRepository.save(interviewer);
+        if (inviteFlow) {
+            emailQueueService.enqueueAccountInviteEmail(saved, frontendUrl);
+        }
+        return mapUser(saved);
     }
 
     @Override
@@ -147,7 +350,9 @@ public class UserServiceImpl implements UserService {
                 .id(user.getId())
                 .fullName(user.getFullName())
                 .email(user.getEmail())
-                .role(user.getRole());
+                .role(user.getRole())
+                .emailVerified(user.isEmailVerified())
+                .accountStatus(user.getAccountStatus());
 
         if (user.getCompany() != null) {
             builder.companyId(user.getCompany().getId());

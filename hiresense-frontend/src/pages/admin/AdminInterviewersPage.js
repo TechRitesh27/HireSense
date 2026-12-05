@@ -100,7 +100,15 @@ function AdminInterviewersPage() {
                       <Typography variant="body2" color="text.secondary">{iv.email}</Typography>
                     </TableCell>
                     <TableCell>
-                      <Chip label="INTERVIEWER" size="small" color="secondary" variant="outlined" />
+                      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                        <Chip label="INTERVIEWER" size="small" color="secondary" variant="outlined" />
+                        <Chip
+                          label={iv.accountStatus === 'PENDING_ACTIVATION' ? 'Pending Activation' : 'Active'}
+                          size="small"
+                          color={iv.accountStatus === 'PENDING_ACTIVATION' ? 'warning' : 'success'}
+                          variant="outlined"
+                        />
+                      </Box>
                     </TableCell>
                   </TableRow>
                 ))
@@ -110,11 +118,14 @@ function AdminInterviewersPage() {
         </TableContainer>
       )}
 
-      {/* Create Interviewer Dialog */}
+      {/* Invite Interviewer Dialog */}
       <Dialog open={createOpen} onClose={() => { setCreateOpen(false); reset(); }} maxWidth="xs" fullWidth>
-        <DialogTitle>Add Interviewer</DialogTitle>
+        <DialogTitle>Invite Interviewer</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            <Alert severity="info">
+              An invitation link and 6-digit verification OTP will be sent to the interviewer so they can set their own password.
+            </Alert>
             <TextField
               label="Full Name"
               fullWidth
@@ -132,24 +143,12 @@ function AdminInterviewersPage() {
               error={Boolean(errors.email)}
               helperText={errors.email?.message}
             />
-            <TextField
-              label="Password"
-              type="password"
-              fullWidth
-              size="small"
-              {...register('password', {
-                required: 'Password is required',
-                minLength: { value: 6, message: 'Minimum 6 characters' },
-              })}
-              error={Boolean(errors.password)}
-              helperText={errors.password?.message}
-            />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => { setCreateOpen(false); reset(); }}>Cancel</Button>
           <Button variant="contained" onClick={handleSubmit(handleCreate)} disabled={submitting}>
-            {submitting ? <CircularProgress size={18} /> : 'Create'}
+            {submitting ? <CircularProgress size={18} /> : 'Send Invite'}
           </Button>
         </DialogActions>
       </Dialog>

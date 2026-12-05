@@ -1,8 +1,9 @@
 import React from 'react';
-import { Business, AdminPanelSettings } from '@mui/icons-material';
+import { Business, AdminPanelSettings, Insights } from '@mui/icons-material';
 import { PortalLayout } from './ui';
 
 const navItems = [
+  { label: 'Platform Dashboard', icon: <Insights fontSize="small" />, path: '/super-admin/dashboard' },
   { label: 'Companies', icon: <Business fontSize="small" />, path: '/super-admin/companies' },
 ];
 

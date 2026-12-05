@@ -16,4 +16,8 @@ public class PublicDriveResponse {
     private String jobDescription;
     private String requiredSkills;
     private String publicSlug;
+    private String postTitle;
+    private String postSummary;
+    private String location;
+    private String employmentType;
 }

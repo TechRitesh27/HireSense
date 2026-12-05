@@ -11,6 +11,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { getRounds, createRound, recordBulkRoundScores } from '../../api/roundApi';
 import { getCandidates } from '../../api/candidateApi';
+import { saveRoundAssessment, getRoundAssessment } from '../../api/candidatePortalApi';
 
 const ROUND_TYPE_COLORS = {
   TECHNICAL: 'primary',
@@ -36,6 +37,16 @@ function AdminRoundsPage() {
   const [scoreInputs, setScoreInputs] = useState({});
   const [savingScores, setSavingScores] = useState(false);
   const [scoreSuccess, setScoreSuccess] = useState('');
+
+  // MCQ & Coding Test Builder state
+  const [testRound, setTestRound] = useState(null);
+  const [testTitle, setTestTitle] = useState('Technical Screening Test');
+  const [testDuration, setTestDuration] = useState(30);
+  const [mcqs, setMcqs] = useState([
+    { id: 'q1', question: '', options: ['', '', '', ''], correctOptionIndex: 0 },
+  ]);
+  const [codingPrompt, setCodingPrompt] = useState('');
+  const [savingTest, setSavingTest] = useState(false);
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
     defaultValues: { roundType: 'TECHNICAL' },
@@ -101,6 +112,46 @@ function AdminRoundsPage() {
     }
   };
 
+  const openTestBuilder = async (round) => {
+    setTestRound(round);
+    setTestTitle(`${round.name} Assessment`);
+    setTestDuration(30);
+    setMcqs([{ id: 'q1', question: '', options: ['', '', '', ''], correctOptionIndex: 0 }]);
+    setCodingPrompt('');
+    try {
+      const res = await getRoundAssessment(hiringDriveId, round.id);
+      if (res.data) {
+        setTestTitle(res.data.title || `${round.name} Assessment`);
+        setTestDuration(res.data.durationMinutes || 30);
+        if (res.data.mcqs?.length > 0) setMcqs(res.data.mcqs);
+        if (res.data.codingChallenge?.prompt) setCodingPrompt(res.data.codingChallenge.prompt);
+      }
+    } catch {
+      // No existing assessment yet — use defaults
+    }
+  };
+
+  const handleSaveTest = async () => {
+    setSavingTest(true);
+    try {
+      const validMcqs = mcqs.filter((q) => q.question.trim());
+      await saveRoundAssessment(hiringDriveId, testRound.id, {
+        title: testTitle,
+        durationMinutes: Number(testDuration) || 30,
+        mcqs: validMcqs,
+        codingChallenge: codingPrompt.trim()
+          ? { title: 'Coding Challenge', prompt: codingPrompt.trim(), defaultLanguage: 'java' }
+          : null,
+      });
+      setScoreSuccess(`Saved MCQ & Coding assessment for ${testRound.name}.`);
+      setTestRound(null);
+    } catch (err) {
+      setError(err.response?.data || 'Failed to save assessment.');
+    } finally {
+      setSavingTest(false);
+    }
+  };
+
   return (
     <AdminLayout>
       <Breadcrumbs sx={{ mb: 2 }}>
@@ -157,6 +208,11 @@ function AdminRoundsPage() {
                   {(round.roundType === 'ASSESSMENT' || round.roundType === 'GD') && (
                     <Button size="small" variant="outlined" onClick={() => openBulkScoreDialog(round)}>
                       Record Scores
+                    </Button>
+                  )}
+                  {round.roundType === 'ASSESSMENT' && (
+                    <Button size="small" variant="contained" onClick={() => openTestBuilder(round)}>
+                      MCQ &amp; Code Test
                     </Button>
                   )}
                   <Chip
@@ -247,6 +303,114 @@ function AdminRoundsPage() {
           <Button variant="outlined" onClick={() => setScoreRound(null)}>Cancel</Button>
           <Button variant="contained" disabled={savingScores} onClick={handleSaveBulkScores}>
             {savingScores ? 'Saving...' : 'Save Scores'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* MCQ & Coding Assessment Builder Dialog */}
+      <Dialog open={Boolean(testRound)} onClose={() => setTestRound(null)} maxWidth="md" fullWidth>
+        <DialogTitle>Configure MCQ &amp; Coding Test — {testRound?.name}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="Assessment Title"
+                fullWidth
+                size="small"
+                value={testTitle}
+                onChange={(e) => setTestTitle(e.target.value)}
+              />
+              <TextField
+                label="Duration (minutes)"
+                type="number"
+                size="small"
+                value={testDuration}
+                onChange={(e) => setTestDuration(e.target.value)}
+                sx={{ width: 180 }}
+              />
+            </Stack>
+
+            <Divider />
+            <Typography variant="subtitle2">MCQ Questions</Typography>
+            {mcqs.map((q, qIdx) => (
+              <Box key={q.id} sx={{ p: 2, border: '1px solid #e4e4e7', borderRadius: 2 }}>
+                <TextField
+                  label={`Question ${qIdx + 1}`}
+                  fullWidth
+                  size="small"
+                  value={q.question}
+                  onChange={(e) => {
+                    const copy = [...mcqs];
+                    copy[qIdx] = { ...copy[qIdx], question: e.target.value };
+                    setMcqs(copy);
+                  }}
+                  sx={{ mb: 1.5 }}
+                />
+                <Stack spacing={1}>
+                  {q.options.map((opt, oIdx) => (
+                    <TextField
+                      key={oIdx}
+                      label={`Option ${oIdx + 1}${q.correctOptionIndex === oIdx ? ' (Correct)' : ''}`}
+                      size="small"
+                      fullWidth
+                      value={opt}
+                      onChange={(e) => {
+                        const copy = [...mcqs];
+                        const opts = [...copy[qIdx].options];
+                        opts[oIdx] = e.target.value;
+                        copy[qIdx] = { ...copy[qIdx], options: opts };
+                        setMcqs(copy);
+                      }}
+                    />
+                  ))}
+                  <TextField
+                    select
+                    label="Correct Option"
+                    size="small"
+                    value={q.correctOptionIndex}
+                    onChange={(e) => {
+                      const copy = [...mcqs];
+                      copy[qIdx] = { ...copy[qIdx], correctOptionIndex: Number(e.target.value) };
+                      setMcqs(copy);
+                    }}
+                    sx={{ width: 200 }}
+                  >
+                    {[0, 1, 2, 3].map((idx) => (
+                      <MenuItem key={idx} value={idx}>Option {idx + 1}</MenuItem>
+                    ))}
+                  </TextField>
+                </Stack>
+              </Box>
+            ))}
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() =>
+                setMcqs((prev) => [
+                  ...prev,
+                  { id: `q${prev.length + 1}`, question: '', options: ['', '', '', ''], correctOptionIndex: 0 },
+                ])
+              }
+            >
+              + Add MCQ Question
+            </Button>
+
+            <Divider />
+            <TextField
+              label="Coding Challenge Prompt (optional)"
+              multiline
+              rows={3}
+              fullWidth
+              placeholder="e.g. Write a function to find the first non-repeating character in a string..."
+              value={codingPrompt}
+              onChange={(e) => setCodingPrompt(e.target.value)}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button variant="outlined" onClick={() => setTestRound(null)}>Cancel</Button>
+          <Button variant="contained" disabled={savingTest} onClick={handleSaveTest}>
+            {savingTest ? 'Saving...' : 'Save Assessment'}
           </Button>
         </DialogActions>
       </Dialog>

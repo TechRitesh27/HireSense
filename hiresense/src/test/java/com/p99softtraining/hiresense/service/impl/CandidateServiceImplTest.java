@@ -9,8 +9,10 @@ import com.p99softtraining.hiresense.exception.ResourceAlreadyExistsException;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.mapper.CandidateMapper;
 import com.p99softtraining.hiresense.parser.CandidateFileParser;
+import com.p99softtraining.hiresense.repository.CandidateProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
+import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import com.p99softtraining.hiresense.service.SpreadsheetDownloader;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,9 +34,13 @@ class CandidateServiceImplTest {
     @Mock
     private CandidateRepository candidateRepository;
     @Mock
+    private CandidateProfileRepository profileRepository;
+    @Mock
     private HiringDriveRepository hiringDriveRepository;
     @Mock
     private SecurityService securityService;
+    @Mock
+    private EmailQueueService emailQueueService;
     @Mock
     private CandidateMapper candidateMapper;
     @Mock
@@ -48,8 +54,10 @@ class CandidateServiceImplTest {
     void setUp() {
         candidateService = new CandidateServiceImpl(
                 candidateRepository,
+                profileRepository,
                 hiringDriveRepository,
                 securityService,
+                emailQueueService,
                 candidateMapper,
                 List.of(fileParser),
                 List.of(spreadsheetDownloader)

@@ -1,10 +1,11 @@
 import React from 'react';
-import { WorkOutline, PeopleAlt } from '@mui/icons-material';
+import { WorkOutline, PeopleAlt, AccountBalanceWallet } from '@mui/icons-material';
 import { PortalLayout } from './ui';
 
 const navItems = [
   { label: 'Hiring Drives', icon: <WorkOutline fontSize="small" />, path: '/admin/hiring-drives' },
   { label: 'Interviewers', icon: <PeopleAlt fontSize="small" />, path: '/admin/interviewers' },
+  { label: 'Billing & Analytics', icon: <AccountBalanceWallet fontSize="small" />, path: '/admin/billing' },
 ];
 
 function AdminLayout({ children }) {

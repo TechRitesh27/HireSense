@@ -3,6 +3,7 @@ package com.p99softtraining.hiresense.service;
 import com.p99softtraining.hiresense.entity.Candidate;
 import com.p99softtraining.hiresense.entity.EmailMessage;
 import com.p99softtraining.hiresense.entity.HiringDrive;
+import com.p99softtraining.hiresense.entity.User;
 import com.p99softtraining.hiresense.enums.CandidateStatus;
 import com.p99softtraining.hiresense.enums.EmailStatus;
 import com.p99softtraining.hiresense.repository.EmailMessageRepository;
@@ -98,6 +99,59 @@ public class EmailQueueService {
                 drive.getCompany().getId(),
                 candidate.getEmail(),
                 candidateName,
+                subject,
+                body
+        );
+    }
+
+    @Transactional
+    public void enqueueAccountInviteEmail(User user, String frontendUrl) {
+        String companyName = user.getCompany() != null ? user.getCompany().getName() : "HireFlow";
+        String activationLink = String.format("%s/activate-account?token=%s&email=%s",
+                frontendUrl, user.getInviteToken(), user.getEmail());
+
+        String subject = String.format("You're invited to %s on HireFlow — Activate your account", companyName);
+        String body = String.format(
+                "Hi %s,%n%n" +
+                "You have been invited to join %s on HireFlow as a %s.%n%n" +
+                "To verify your email and set your password, click the link below:%n" +
+                "%s%n%n" +
+                "Or enter this 6-digit verification OTP on the activation page:%n" +
+                "OTP Code: %s%n%n" +
+                "This invite and OTP expire in 24 hours.%n%n" +
+                "Best regards,%nHireFlow Security Team",
+                user.getFullName(),
+                companyName,
+                user.getRole().name().replace("_", " "),
+                activationLink,
+                user.getOtpCode()
+        );
+
+        enqueue(
+                user.getCompany() != null ? user.getCompany().getId() : null,
+                user.getEmail(),
+                user.getFullName(),
+                subject,
+                body
+        );
+    }
+
+    @Transactional
+    public void enqueueOtpEmail(User user) {
+        String subject = "Your HireFlow Verification OTP";
+        String body = String.format(
+                "Hi %s,%n%n" +
+                "Your 6-digit HireFlow verification OTP is: %s%n%n" +
+                "This code expires in 15 minutes.%n%n" +
+                "Best regards,%nHireFlow Security Team",
+                user.getFullName(),
+                user.getOtpCode()
+        );
+
+        enqueue(
+                user.getCompany() != null ? user.getCompany().getId() : null,
+                user.getEmail(),
+                user.getFullName(),
                 subject,
                 body
         );

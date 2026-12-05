@@ -16,6 +16,6 @@ public class CreateUserRequest {
     @NotBlank
     private String email;
 
-    @NotBlank
+    // Optional: if omitted, an invite link + 6-digit OTP is sent so the user sets their own password
     private String password;
 }

@@ -55,6 +55,8 @@ function LoginPage() {
         navigate('/admin/hiring-drives', { replace: true });
       } else if (user.role === 'INTERVIEWER') {
         navigate('/interviewer/assignments', { replace: true });
+      } else if (user.role === 'CANDIDATE') {
+        navigate('/candidate/dashboard', { replace: true });
       } else {
         navigate('/', { replace: true });
       }
@@ -156,6 +158,19 @@ function LoginPage() {
               >
                 {loading ? <CircularProgress size={22} color="inherit" /> : 'Sign In'}
               </Button>
+
+              <Box sx={{ textAlign: 'center', mt: 2 }}>
+                <Typography variant="body2" color="text.secondary">
+                  New to HireFlow?{' '}
+                  <RouterLink to="/register" style={{ fontWeight: 500, color: 'inherit' }}>
+                    Create an account
+                  </RouterLink>
+                  {' · '}
+                  <RouterLink to="/activate-account" style={{ fontWeight: 500, color: 'inherit' }}>
+                    Activate OTP
+                  </RouterLink>
+                </Typography>
+              </Box>
 
               {/* Google OAuth temporarily disabled */}
               {/* <Divider sx={{ my: 3 }}>or</Divider>

@@ -20,6 +20,16 @@ public class CreateHiringDriveRequest {
 
     private String requiredSkills;
 
+    private boolean publishedToBoard = false;
+
+    private String postTitle;
+
+    private String postSummary;
+
+    private String location;
+
+    private String employmentType;
+
     @NotNull
     private LocalDate startDate;
 

@@ -1,8 +1,13 @@
 package com.p99softtraining.hiresense.controller;
 
+import com.p99softtraining.hiresense.dto.request.ActivateAccountRequest;
 import com.p99softtraining.hiresense.dto.request.LoginRequest;
 import com.p99softtraining.hiresense.dto.request.RegisterRequest;
+import com.p99softtraining.hiresense.dto.request.ResendOtpRequest;
+import com.p99softtraining.hiresense.dto.request.SelfRegisterCompanyRequest;
+import com.p99softtraining.hiresense.dto.request.SelfRegisterUserRequest;
 import com.p99softtraining.hiresense.dto.response.AuthResponse;
+import com.p99softtraining.hiresense.dto.response.UserResponse;
 import com.p99softtraining.hiresense.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -37,5 +42,43 @@ public class AuthController {
         AuthResponse response = userService.login(request);
 
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/activate")
+    public ResponseEntity<AuthResponse> activateAccount(
+            @Valid @RequestBody ActivateAccountRequest request
+    ) {
+        return ResponseEntity.ok(userService.activateAccount(request));
+    }
+
+    @PostMapping("/resend-otp")
+    public ResponseEntity<java.util.Map<String, String>> resendOtp(
+            @Valid @RequestBody ResendOtpRequest request
+    ) {
+        userService.resendOtp(request);
+        return ResponseEntity.ok(java.util.Map.of(
+                "message", "A new 6-digit verification OTP has been queued for your email."
+        ));
+    }
+
+    @PostMapping("/register-company")
+    public ResponseEntity<AuthResponse> registerCompany(
+            @Valid @RequestBody SelfRegisterCompanyRequest request
+    ) {
+        return new ResponseEntity<>(userService.registerCompanySelfService(request), HttpStatus.CREATED);
+    }
+
+    @PostMapping("/register-member")
+    public ResponseEntity<UserResponse> registerMemberByDomain(
+            @Valid @RequestBody SelfRegisterUserRequest request
+    ) {
+        return new ResponseEntity<>(userService.registerMemberByDomain(request), HttpStatus.CREATED);
+    }
+
+    @PostMapping("/register-candidate")
+    public ResponseEntity<AuthResponse> registerCandidate(
+            @Valid @RequestBody SelfRegisterUserRequest request
+    ) {
+        return new ResponseEntity<>(userService.registerCandidateSelfService(request), HttpStatus.CREATED);
     }
 }

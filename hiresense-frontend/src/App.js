@@ -11,16 +11,25 @@ import LoginPage from './pages/auth/LoginPage';
 import SetupPage from './pages/auth/SetupPage';
 import OAuthCallbackPage from './pages/auth/OAuthCallbackPage';
 
-const PublicApplyPage = React.lazy(() => import('./pages/public/PublicApplyPage'));
-
 // Shared
 import UnauthorizedPage from './pages/UnauthorizedPage';
+
+// Public
+const LandingPage = React.lazy(() => import('./pages/LandingPage'));
+const RegisterPage = React.lazy(() => import('./pages/auth/RegisterPage'));
+const PublicApplyPage = React.lazy(() => import('./pages/public/PublicApplyPage'));
+const ActivateAccountPage = React.lazy(() => import('./pages/auth/ActivateAccountPage'));
+
+// Candidate Portal
+const CandidatePortalPage = React.lazy(() => import('./pages/candidate/CandidatePortalPage'));
+const CandidateAssessmentPage = React.lazy(() => import('./pages/candidate/CandidateAssessmentPage'));
 
 // Admin pages (Phase 2+ — placeholders for now)
 const AdminHiringDrivesPage  = React.lazy(() => import('./pages/admin/AdminHiringDrivesPage'));
 const AdminCandidatesPage    = React.lazy(() => import('./pages/admin/AdminCandidatesPage'));
 const AdminRankingsPage      = React.lazy(() => import('./pages/admin/AdminRankingsPage'));
 const AdminDriveOperationsPage = React.lazy(() => import('./pages/admin/AdminDriveOperationsPage'));
+const AdminBillingDashboardPage = React.lazy(() => import('./pages/admin/AdminBillingDashboardPage'));
 
 // Phase 3
 const AdminCandidateDetailPage = React.lazy(() => import('./pages/admin/AdminCandidateDetailPage'));
@@ -29,6 +38,7 @@ const AdminInterviewersPage    = React.lazy(() => import('./pages/admin/AdminInt
 
 // Super Admin
 const SuperAdminCompaniesPage = React.lazy(() => import('./pages/superadmin/SuperAdminCompaniesPage'));
+const SuperAdminDashboardPage = React.lazy(() => import('./pages/superadmin/SuperAdminDashboardPage'));
 
 // Interviewer pages
 const InterviewerAssignmentsPage     = React.lazy(() => import('./pages/interviewer/InterviewerAssignmentsPage'));
@@ -49,14 +59,14 @@ function App() {
           }>
             <Routes>
               {/* Public */}
+              <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
               <Route path="/setup" element={<SetupPage />} />
               <Route path="/oauth-callback" element={<OAuthCallbackPage />} />
+              <Route path="/activate-account" element={<ActivateAccountPage />} />
               <Route path="/apply/:slug" element={<PublicApplyPage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
-
-              {/* Default redirect */}
-              <Route path="/" element={<Navigate to="/login" replace />} />
 
               {/* Company Admin */}
               <Route
@@ -117,6 +127,14 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path="/admin/billing"
+                element={
+                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                    <AdminBillingDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Interviewer */}
               <Route
@@ -161,9 +179,35 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path="/super-admin/dashboard"
+                element={
+                  <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
+                    <SuperAdminDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Candidate Portal */}
+              <Route
+                path="/candidate/dashboard"
+                element={
+                  <ProtectedRoute allowedRoles={['CANDIDATE']}>
+                    <CandidatePortalPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/candidate/assessments/:roundId"
+                element={
+                  <ProtectedRoute allowedRoles={['CANDIDATE']}>
+                    <CandidateAssessmentPage />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Catch-all */}
-              <Route path="*" element={<Navigate to="/login" replace />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </React.Suspense>
         </BrowserRouter>

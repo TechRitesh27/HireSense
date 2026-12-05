@@ -1,6 +1,7 @@
 package com.p99softtraining.hiresense.controller;
 
 import com.p99softtraining.hiresense.dto.request.CreateHiringDriveRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateHiringDrivePostRequest;
 import com.p99softtraining.hiresense.dto.request.UpdateHiringDriveStatusRequest;
 import com.p99softtraining.hiresense.dto.response.DriveOperationsResponse;
 import com.p99softtraining.hiresense.dto.response.HiringDriveResponse;
@@ -51,6 +52,17 @@ public class HiringDriveController {
     ) {
         return ResponseEntity.ok(
                 hiringDriveService.updateStatus(hiringDriveId, request)
+        );
+    }
+
+    @PatchMapping("/{hiringDriveId}/post")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<HiringDriveResponse> updatePost(
+            @PathVariable UUID hiringDriveId,
+            @RequestBody UpdateHiringDrivePostRequest request
+    ) {
+        return ResponseEntity.ok(
+                hiringDriveService.updatePost(hiringDriveId, request)
         );
     }
 

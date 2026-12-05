@@ -4,5 +4,6 @@ public enum Role {
 
     SUPER_ADMIN,
     COMPANY_ADMIN,
-    INTERVIEWER
+    INTERVIEWER,
+    CANDIDATE
 }

@@ -216,6 +216,12 @@ function SuperAdminCompaniesPage() {
                                 primaryTypographyProps={{ variant: 'body2', fontWeight: 500 }}
                                 secondaryTypographyProps={{ variant: 'caption' }}
                               />
+                              <Chip
+                                label={admin.accountStatus === 'PENDING_ACTIVATION' ? 'Pending' : 'Active'}
+                                size="small"
+                                color={admin.accountStatus === 'PENDING_ACTIVATION' ? 'warning' : 'success'}
+                                variant="outlined"
+                              />
                             </ListItem>
                           ))}
                         </List>
@@ -279,11 +285,14 @@ function SuperAdminCompaniesPage() {
         </DialogActions>
       </Dialog>
 
-      {/* Create Admin Dialog */}
+      {/* Invite Admin Dialog */}
       <Dialog open={createAdminOpen} onClose={() => { setCreateAdminOpen(false); resetAdmin(); }} maxWidth="xs" fullWidth>
-        <DialogTitle>Add Admin to {selectedCompany?.name}</DialogTitle>
+        <DialogTitle>Invite Admin to {selectedCompany?.name}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            <Alert severity="info">
+              An invite link and 6-digit verification OTP will be sent so the admin sets their own password.
+            </Alert>
             <TextField
               label="Full Name"
               fullWidth
@@ -301,21 +310,12 @@ function SuperAdminCompaniesPage() {
               error={Boolean(errorsAdmin.email)}
               helperText={errorsAdmin.email?.message}
             />
-            <TextField
-              label="Password"
-              type="password"
-              fullWidth
-              size="small"
-              {...regAdmin('password', { required: 'Password is required', minLength: { value: 6, message: 'Min 6 characters' } })}
-              error={Boolean(errorsAdmin.password)}
-              helperText={errorsAdmin.password?.message}
-            />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => { setCreateAdminOpen(false); resetAdmin(); }}>Cancel</Button>
           <Button variant="contained" onClick={submitAdmin(handleCreateAdmin)} disabled={submittingAdmin}>
-            {submittingAdmin ? <CircularProgress size={18} /> : 'Create Admin'}
+            {submittingAdmin ? <CircularProgress size={18} /> : 'Send Invite'}
           </Button>
         </DialogActions>
       </Dialog>

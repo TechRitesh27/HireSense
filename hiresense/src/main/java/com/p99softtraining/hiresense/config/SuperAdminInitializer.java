@@ -1,6 +1,7 @@
 package com.p99softtraining.hiresense.config;
 
 import com.p99softtraining.hiresense.entity.User;
+import com.p99softtraining.hiresense.enums.AccountStatus;
 import com.p99softtraining.hiresense.enums.Role;
 import com.p99softtraining.hiresense.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,8 @@ public class SuperAdminInitializer implements CommandLineRunner {
                     // Update password and ensure role is SUPER_ADMIN
                     user.setPassword(passwordEncoder.encode(superAdminPassword));
                     user.setRole(Role.SUPER_ADMIN);
+                    user.setEmailVerified(true);
+                    user.setAccountStatus(AccountStatus.ACTIVE);
                     if (user.getFullName() == null || user.getFullName().isBlank()) {
                         user.setFullName(superAdminName);
                     }
@@ -53,6 +56,8 @@ public class SuperAdminInitializer implements CommandLineRunner {
                     newSuperAdmin.setEmail(email);
                     newSuperAdmin.setPassword(passwordEncoder.encode(superAdminPassword));
                     newSuperAdmin.setRole(Role.SUPER_ADMIN);
+                    newSuperAdmin.setEmailVerified(true);
+                    newSuperAdmin.setAccountStatus(AccountStatus.ACTIVE);
                     userRepository.save(newSuperAdmin);
                     log.info("SuperAdmin successfully created from environment with email: {}", email);
                 }

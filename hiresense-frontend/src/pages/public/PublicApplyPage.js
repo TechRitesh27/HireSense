@@ -10,21 +10,38 @@ import {
   CircularProgress,
   Stack,
   Chip,
+  Divider,
 } from '@mui/material';
-import { CheckCircleOutline } from '@mui/icons-material';
-import { useParams } from 'react-router-dom';
+import { CheckCircleOutline, VerifiedUser, ArrowBack } from '@mui/icons-material';
+import { useParams, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { getPublicDrive, submitPublicApplication } from '../../api/publicApi';
+import {
+  getPublicDrive,
+  sendApplicantOtp,
+  verifyApplicantOtp,
+  submitPublicApplication,
+} from '../../api/publicApi';
 import { tokens } from '../../theme/theme';
 
 function PublicApplyPage() {
   const { slug } = useParams();
+  const navigate = useNavigate();
+
   const [drive, setDrive] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Step 1: Email OTP Verification state
+  const [email, setEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [verificationToken, setVerificationToken] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
 
   const { register, handleSubmit, formState: { errors } } = useForm();
 
@@ -45,12 +62,55 @@ function PublicApplyPage() {
     load();
   }, [slug]);
 
+  const handleSendOtp = async () => {
+    if (!email.trim()) {
+      setSubmitError('Please enter your email address first.');
+      return;
+    }
+    setSendingOtp(true);
+    setSubmitError('');
+    setOtpMessage('');
+    try {
+      const res = await sendApplicantOtp(email.trim());
+      setOtpSent(true);
+      setOtpMessage(res.data?.message || '6-digit OTP sent to your email.');
+    } catch (err) {
+      setSubmitError(err.response?.data || 'Failed to send verification OTP.');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!otpCode.trim()) {
+      setSubmitError('Enter the 6-digit OTP.');
+      return;
+    }
+    setVerifyingOtp(true);
+    setSubmitError('');
+    try {
+      const res = await verifyApplicantOtp(email.trim(), otpCode.trim());
+      setVerificationToken(res.data.verificationToken);
+      setOtpMessage('Email verified! Complete your application below.');
+    } catch (err) {
+      setSubmitError(err.response?.data || 'Invalid or expired OTP.');
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
   const onSubmit = async (data) => {
+    if (!verificationToken) {
+      setSubmitError('Please verify your email with the 6-digit OTP first.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError('');
     try {
       await submitPublicApplication(slug, {
         ...data,
+        email: email.trim(),
+        verificationToken,
         graduationYear: parseInt(data.graduationYear, 10),
       });
       setSubmitted(true);
@@ -71,14 +131,12 @@ function PublicApplyPage() {
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: tokens.bg, py: 5, px: 2 }}>
-      <Box sx={{ maxWidth: 640, mx: 'auto' }}>
-        <Box sx={{ textAlign: 'center', mb: 3 }}>
-          <Typography variant="h5" fontWeight={700} letterSpacing="-0.025em">
-            HireFlow
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            Candidate Application Portal
-          </Typography>
+      <Box sx={{ maxWidth: 660, mx: 'auto' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+          <Button size="small" startIcon={<ArrowBack />} onClick={() => navigate('/')}>
+            All Hiring Posts
+          </Button>
+          <Typography variant="subtitle1" fontWeight={700}>HireFlow</Typography>
         </Box>
 
         {loadError ? (
@@ -90,24 +148,30 @@ function PublicApplyPage() {
               <Typography variant="h6" gutterBottom>
                 Application Submitted
               </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Thank you for applying for <b>{drive.title}</b> at <b>{drive.companyName}</b>.
-                Our recruitment team will review your profile and reach out with next steps.
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                Thank you for applying for <b>{drive.postTitle || drive.title}</b> at <b>{drive.companyName}</b>.
+                You can sign up for the Candidate Portal with <b>{email}</b> to track your status and take assessments.
               </Typography>
+              <Button variant="contained" onClick={() => navigate('/register?tab=candidate')}>
+                Open Candidate Portal
+              </Button>
             </CardContent>
           </Card>
         ) : (
           <Card>
             <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
-              <Typography variant="overline" color="text.secondary">
-                {drive.companyName}
-              </Typography>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                <Typography variant="overline" color="text.secondary">
+                  {drive.companyName}
+                </Typography>
+                {drive.employmentType && <Chip label={drive.employmentType} size="small" variant="outlined" />}
+              </Box>
               <Typography variant="h5" fontWeight={700} gutterBottom>
-                {drive.title}
+                {drive.postTitle || drive.title}
               </Typography>
-              {drive.jobDescription && (
+              {(drive.postSummary || drive.jobDescription) && (
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2, whiteSpace: 'pre-line' }}>
-                  {drive.jobDescription}
+                  {drive.postSummary || drive.jobDescription}
                 </Typography>
               )}
               {drive.requiredSkills && (
@@ -118,28 +182,81 @@ function PublicApplyPage() {
                 </Box>
               )}
 
-              {submitError && <Alert severity="error" sx={{ mb: 2 }}>{submitError}</Alert>}
+              <Divider sx={{ my: 2.5 }} />
 
+              {submitError && <Alert severity="error" sx={{ mb: 2 }}>{submitError}</Alert>}
+              {otpMessage && <Alert severity="success" sx={{ mb: 2 }}>{otpMessage}</Alert>}
+
+              {/* Step 1: Email + 6-digit OTP Verification */}
+              <Box sx={{ mb: 3, p: 2, borderRadius: 2, bgcolor: tokens.bg, border: `1px solid ${tokens.border}` }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                  <VerifiedUser fontSize="small" color={verificationToken ? 'success' : 'action'} />
+                  <Typography variant="subtitle2" fontWeight={600}>
+                    Step 1: Verify Your Email with 6-Digit OTP
+                  </Typography>
+                </Box>
+                <Stack spacing={1.5}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                    <TextField
+                      label="Email Address"
+                      type="email"
+                      size="small"
+                      fullWidth
+                      disabled={Boolean(verificationToken)}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                    <Button
+                      variant="outlined"
+                      disabled={sendingOtp || Boolean(verificationToken)}
+                      onClick={handleSendOtp}
+                      sx={{ whiteSpace: 'nowrap' }}
+                    >
+                      {sendingOtp ? 'Sending...' : otpSent ? 'Resend OTP' : 'Send OTP'}
+                    </Button>
+                  </Stack>
+
+                  {otpSent && !verificationToken && (
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                      <TextField
+                        label="Enter 6-Digit OTP"
+                        size="small"
+                        fullWidth
+                        placeholder="e.g. 123456"
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value)}
+                      />
+                      <Button
+                        variant="contained"
+                        disabled={verifyingOtp}
+                        onClick={handleVerifyOtp}
+                        sx={{ whiteSpace: 'nowrap' }}
+                      >
+                        {verifyingOtp ? 'Verifying...' : 'Verify OTP'}
+                      </Button>
+                    </Stack>
+                  )}
+                </Stack>
+              </Box>
+
+              {/* Step 2: Application Form (enabled once email is verified) */}
               <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
+                <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1.5 }}>
+                  Step 2: Application Details
+                </Typography>
                 <Stack spacing={2}>
                   <TextField
                     label="Full Name"
                     fullWidth
+                    disabled={!verificationToken}
                     {...register('fullName', { required: 'Full name is required' })}
                     error={Boolean(errors.fullName)}
                     helperText={errors.fullName?.message}
                   />
                   <TextField
-                    label="Email"
-                    type="email"
-                    fullWidth
-                    {...register('email', { required: 'Email is required' })}
-                    error={Boolean(errors.email)}
-                    helperText={errors.email?.message}
-                  />
-                  <TextField
                     label="Phone"
                     fullWidth
+                    disabled={!verificationToken}
                     {...register('phone', { required: 'Phone is required' })}
                     error={Boolean(errors.phone)}
                     helperText={errors.phone?.message}
@@ -147,6 +264,7 @@ function PublicApplyPage() {
                   <TextField
                     label="College / University"
                     fullWidth
+                    disabled={!verificationToken}
                     {...register('collegeName', { required: 'College name is required' })}
                     error={Boolean(errors.collegeName)}
                     helperText={errors.collegeName?.message}
@@ -155,6 +273,7 @@ function PublicApplyPage() {
                     <TextField
                       label="Degree (e.g. B.Tech)"
                       fullWidth
+                      disabled={!verificationToken}
                       {...register('degree', { required: 'Degree is required' })}
                       error={Boolean(errors.degree)}
                       helperText={errors.degree?.message}
@@ -162,6 +281,7 @@ function PublicApplyPage() {
                     <TextField
                       label="Branch (e.g. CSE)"
                       fullWidth
+                      disabled={!verificationToken}
                       {...register('branch', { required: 'Branch is required' })}
                       error={Boolean(errors.branch)}
                       helperText={errors.branch?.message}
@@ -171,6 +291,7 @@ function PublicApplyPage() {
                     label="Graduation Year"
                     type="number"
                     fullWidth
+                    disabled={!verificationToken}
                     {...register('graduationYear', { required: 'Graduation year is required' })}
                     error={Boolean(errors.graduationYear)}
                     helperText={errors.graduationYear?.message}
@@ -178,12 +299,18 @@ function PublicApplyPage() {
                   <TextField
                     label="Resume Link (Google Drive / OneDrive / Public PDF URL)"
                     fullWidth
+                    disabled={!verificationToken}
                     placeholder="https://drive.google.com/file/d/..."
                     {...register('resumeUrl', { required: 'Resume URL is required' })}
                     error={Boolean(errors.resumeUrl)}
                     helperText={errors.resumeUrl?.message}
                   />
-                  <Button type="submit" variant="contained" size="large" disabled={submitting}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    disabled={!verificationToken || submitting}
+                  >
                     {submitting ? 'Submitting...' : 'Submit Application'}
                   </Button>
                 </Stack>

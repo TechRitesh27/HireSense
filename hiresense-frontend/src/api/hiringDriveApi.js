@@ -11,3 +11,6 @@ export const updateHiringDriveStatus = (hiringDriveId, status) =>
 
 export const getDriveOperations = (hiringDriveId) =>
   axiosInstance.get(`/hiring-drives/${hiringDriveId}/operations`);
+
+export const updateHiringDrivePost = (hiringDriveId, data) =>
+  axiosInstance.patch(`/hiring-drives/${hiringDriveId}/post`, data);

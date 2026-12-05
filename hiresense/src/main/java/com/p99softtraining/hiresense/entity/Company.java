@@ -23,5 +23,9 @@ public class Company extends BaseEntity{
     @Column(nullable = false)
     private String email;
 
+    @Column(name = "credit_balance", nullable = false)
+    private Integer creditBalance = 3;
 
+    @Column(name = "allowed_domain", length = 255)
+    private String allowedDomain;
 }

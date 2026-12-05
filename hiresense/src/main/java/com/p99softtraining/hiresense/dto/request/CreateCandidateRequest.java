@@ -36,4 +36,7 @@ public class CreateCandidateRequest {
 
     @NotBlank
     private String resumeUrl;
+
+    // Set by PublicApplyPage after email + 6-digit OTP verification
+    private String verificationToken;
 }

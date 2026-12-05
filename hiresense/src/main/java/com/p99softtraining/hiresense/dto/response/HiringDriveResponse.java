@@ -27,6 +27,16 @@ public class HiringDriveResponse {
 
     private String publicSlug;
 
+    private boolean publishedToBoard;
+
+    private String postTitle;
+
+    private String postSummary;
+
+    private String location;
+
+    private String employmentType;
+
     private HiringDriveStatus status;
 
     private LocalDate startDate;

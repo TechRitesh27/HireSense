@@ -1,5 +1,6 @@
 package com.p99softtraining.hiresense.dto.response;
 
+import com.p99softtraining.hiresense.enums.AccountStatus;
 import com.p99softtraining.hiresense.enums.Role;
 import lombok.Builder;
 import lombok.Getter;
@@ -21,4 +22,8 @@ public class UserResponse {
     private UUID companyId;
 
     private String companyName;
+
+    private boolean emailVerified;
+
+    private AccountStatus accountStatus;
 }

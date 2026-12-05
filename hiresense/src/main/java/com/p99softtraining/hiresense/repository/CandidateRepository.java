@@ -13,4 +13,6 @@ public interface CandidateRepository extends JpaRepository<Candidate, UUID> {
     boolean existsByHiringDriveIdAndEmail(UUID hiringDriveId, String email);
 
     List<Candidate> findByHiringDriveIdOrderByCreatedAtDesc(UUID hiringDriveId);
+
+    List<Candidate> findByEmailIgnoreCaseOrderByCreatedAtDesc(String email);
 }

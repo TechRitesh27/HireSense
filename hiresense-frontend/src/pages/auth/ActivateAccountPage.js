@@ -1,0 +1,186 @@
+import React, { useState } from 'react';
+import {
+  Box,
+  Card,
+  CardContent,
+  TextField,
+  Button,
+  Typography,
+  Alert,
+  CircularProgress,
+  Stack,
+} from '@mui/material';
+import { VerifiedUser } from '@mui/icons-material';
+import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
+import { activateAccount, resendOtp } from '../../api/authApi';
+import { useAuth } from '../../context/AuthContext';
+import { tokens } from '../../theme/theme';
+
+function ActivateAccountPage() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { loginUser } = useAuth();
+
+  const inviteToken = searchParams.get('token') || '';
+  const [email, setEmail] = useState(searchParams.get('email') || '');
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setInfo('');
+
+    if (!email.trim()) {
+      setError('Email is required.');
+      return;
+    }
+    if (!inviteToken && !otpCode.trim()) {
+      setError('Enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await activateAccount({
+        email: email.trim(),
+        otpCode: otpCode.trim() || null,
+        inviteToken: inviteToken || null,
+        newPassword,
+      });
+      const { token, user } = res.data;
+      loginUser(token, user);
+
+      if (user.role === 'COMPANY_ADMIN') {
+        navigate('/admin/hiring-drives', { replace: true });
+      } else if (user.role === 'INTERVIEWER') {
+        navigate('/interviewer/assignments', { replace: true });
+      } else {
+        navigate('/', { replace: true });
+      }
+    } catch (err) {
+      setError(err.response?.data || 'Activation failed. Verify your email and OTP.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!email.trim()) {
+      setError('Enter your email first to resend OTP.');
+      return;
+    }
+    setResending(true);
+    setError('');
+    setInfo('');
+    try {
+      const res = await resendOtp(email.trim());
+      setInfo(res.data?.message || 'A new 6-digit OTP has been queued for your email.');
+    } catch (err) {
+      setError(err.response?.data || 'Failed to resend OTP.');
+    } finally {
+      setResending(false);
+    }
+  };
+
+  return (
+    <Box
+      sx={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        bgcolor: tokens.bg,
+        p: 2,
+      }}
+    >
+      <Box sx={{ width: '100%', maxWidth: 440 }}>
+        <Box sx={{ textAlign: 'center', mb: 3 }}>
+          <VerifiedUser sx={{ fontSize: 36, color: tokens.primary, mb: 0.5 }} />
+          <Typography variant="h5" fontWeight={700}>
+            Activate Your HireFlow Account
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            Verify your email with the 6-digit OTP or invite link and set your own password.
+          </Typography>
+        </Box>
+
+        <Card>
+          <CardContent sx={{ p: 4 }}>
+            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+            {info && <Alert severity="success" sx={{ mb: 2 }}>{info}</Alert>}
+            {inviteToken && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                Invite link detected. Set your password below to activate your account.
+              </Alert>
+            )}
+
+            <Box component="form" onSubmit={handleSubmit} noValidate>
+              <Stack spacing={2}>
+                <TextField
+                  label="Email Address"
+                  type="email"
+                  fullWidth
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                {!inviteToken && (
+                  <TextField
+                    label="6-Digit Verification OTP"
+                    fullWidth
+                    placeholder="e.g. 482910"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                  />
+                )}
+                <TextField
+                  label="New Password"
+                  type="password"
+                  fullWidth
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+                <TextField
+                  label="Confirm Password"
+                  type="password"
+                  fullWidth
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+                <Button type="submit" variant="contained" size="large" disabled={loading}>
+                  {loading ? <CircularProgress size={20} color="inherit" /> : 'Verify & Activate Account'}
+                </Button>
+                <Button variant="outlined" size="small" disabled={resending} onClick={handleResendOtp}>
+                  {resending ? 'Sending OTP...' : 'Resend 6-Digit OTP'}
+                </Button>
+                <Box sx={{ textAlign: 'center', pt: 0.5 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Already activated?{' '}
+                    <RouterLink to="/login" style={{ color: tokens.primary, fontWeight: 500 }}>
+                      Sign In
+                    </RouterLink>
+                  </Typography>
+                </Box>
+              </Stack>
+            </Box>
+          </CardContent>
+        </Card>
+      </Box>
+    </Box>
+  );
+}
+
+export default ActivateAccountPage;

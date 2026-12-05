@@ -1,0 +1,15 @@
+package com.p99softtraining.hiresense.dto.request;
+
+import lombok.Getter;
+import lombok.Setter;
+
+import java.util.Map;
+
+@Getter
+@Setter
+public class SubmitAssessmentRequest {
+
+    private Map<String, Integer> mcqAnswers;
+    private String codeSubmission;
+    private String codingLanguage;
+}

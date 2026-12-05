@@ -32,6 +32,21 @@ public class HiringDrive extends BaseEntity {
     @Column(name = "public_slug", unique = true, length = 120)
     private String publicSlug;
 
+    @Column(name = "published_to_board", nullable = false)
+    private boolean publishedToBoard = false;
+
+    @Column(name = "post_title", length = 255)
+    private String postTitle;
+
+    @Column(name = "post_summary", length = 1000)
+    private String postSummary;
+
+    @Column(name = "location", length = 150)
+    private String location;
+
+    @Column(name = "employment_type", length = 80)
+    private String employmentType;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private HiringDriveStatus status;
