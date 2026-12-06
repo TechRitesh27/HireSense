@@ -47,6 +47,9 @@ public class HiringDrive extends BaseEntity {
     @Column(name = "employment_type", length = 80)
     private String employmentType;
 
+    @Column(name = "custom_fields_json", columnDefinition = "TEXT")
+    private String customFieldsJson;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private HiringDriveStatus status;

@@ -5,7 +5,7 @@ import {
   TextField, MenuItem, Grid, CircularProgress, Alert, Stack,
   IconButton, Tooltip, FormControlLabel, Checkbox, Divider,
 } from '@mui/material';
-import { Add, PeopleAlt, ArrowForward, Campaign } from '@mui/icons-material';
+import { Add, PeopleAlt, ArrowForward, Campaign, DeleteOutline } from '@mui/icons-material';
 import { useForm, Controller } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
@@ -28,15 +28,20 @@ function AdminHiringDrivesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [publishOnCreate, setPublishOnCreate] = useState(false);
+  const [createCustomFields, setCreateCustomFields] = useState([]);
 
   // Edit / Publish Hiring Post later dialog
   const [postDrive, setPostDrive] = useState(null);
   const [postForm, setPostForm] = useState({
     publishedToBoard: true,
+    title: '',
+    jobDescription: '',
+    requiredSkills: '',
     postTitle: '',
     location: '',
     employmentType: 'Full-Time',
     postSummary: '',
+    customFields: [],
   });
   const [savingPost, setSavingPost] = useState(false);
   const [success, setSuccess] = useState('');
@@ -60,9 +65,22 @@ function AdminHiringDrivesPage() {
   const handleCreate = async (data) => {
     setSubmitting(true);
     try {
-      await createHiringDrive({ ...data, publishedToBoard: publishOnCreate });
+      const cleanedFields = createCustomFields
+        .filter((f) => f.label && f.label.trim())
+        .map((f, idx) => ({
+          key: f.key || `custom_${idx + 1}`,
+          label: f.label.trim(),
+          type: f.type || 'TEXT',
+          required: Boolean(f.required),
+        }));
+      await createHiringDrive({
+        ...data,
+        publishedToBoard: publishOnCreate,
+        customFields: cleanedFields,
+      });
       reset();
       setPublishOnCreate(false);
+      setCreateCustomFields([]);
       setCreateOpen(false);
       setSuccess('Hiring drive created (1 credit deducted).');
       fetchDrives();
@@ -77,18 +95,34 @@ function AdminHiringDrivesPage() {
     setPostDrive(drive);
     setPostForm({
       publishedToBoard: drive.publishedToBoard || true,
+      title: drive.title || '',
+      jobDescription: drive.jobDescription || '',
+      requiredSkills: drive.requiredSkills || '',
       postTitle: drive.postTitle || drive.title || '',
       location: drive.location || '',
       employmentType: drive.employmentType || 'Full-Time',
       postSummary: drive.postSummary || drive.description || '',
+      customFields: drive.customFields || [],
     });
   };
 
   const handleSavePost = async () => {
     if (!postDrive) return;
+    if (!postForm.title.trim()) {
+      setError('Drive title is required.');
+      return;
+    }
     setSavingPost(true);
     try {
-      await updateHiringDrivePost(postDrive.id, postForm);
+      const cleanedFields = (postForm.customFields || [])
+        .filter((f) => f.label && f.label.trim())
+        .map((f, idx) => ({
+          key: f.key || `custom_${idx + 1}`,
+          label: f.label.trim(),
+          type: f.type || 'TEXT',
+          required: Boolean(f.required),
+        }));
+      await updateHiringDrivePost(postDrive.id, { ...postForm, customFields: cleanedFields });
       setSuccess(
         postForm.publishedToBoard
           ? `Published hiring post for "${postDrive.title}" to the public careers board.`
@@ -307,21 +341,90 @@ function AdminHiringDrivesPage() {
                   rows={2}
                   {...register('postSummary')}
                 />
+                <Divider />
+                <Typography variant="caption" fontWeight={600} color="text.secondary">
+                  CUSTOM APPLICATION FIELDS (OPTIONAL)
+                </Typography>
+                {createCustomFields.map((f, idx) => (
+                  <Stack key={idx} direction="row" spacing={1} alignItems="center">
+                    <TextField
+                      size="small"
+                      label="Field Label"
+                      placeholder="e.g. GitHub URL / Notice Period"
+                      fullWidth
+                      value={f.label}
+                      onChange={(e) => {
+                        const copy = [...createCustomFields];
+                        copy[idx] = { ...copy[idx], label: e.target.value };
+                        setCreateCustomFields(copy);
+                      }}
+                    />
+                    <TextField
+                      select
+                      size="small"
+                      label="Type"
+                      value={f.type}
+                      onChange={(e) => {
+                        const copy = [...createCustomFields];
+                        copy[idx] = { ...copy[idx], type: e.target.value };
+                        setCreateCustomFields(copy);
+                      }}
+                      sx={{ width: 120 }}
+                    >
+                      <MenuItem value="TEXT">Text</MenuItem>
+                      <MenuItem value="NUMBER">Number</MenuItem>
+                      <MenuItem value="URL">URL</MenuItem>
+                      <MenuItem value="TEXTAREA">Long Text</MenuItem>
+                    </TextField>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={f.required}
+                          onChange={(e) => {
+                            const copy = [...createCustomFields];
+                            copy[idx] = { ...copy[idx], required: e.target.checked };
+                            setCreateCustomFields(copy);
+                          }}
+                        />
+                      }
+                      label={<Typography variant="caption">Req</Typography>}
+                    />
+                    <IconButton
+                      size="small"
+                      onClick={() => setCreateCustomFields((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <DeleteOutline fontSize="small" />
+                    </IconButton>
+                  </Stack>
+                ))}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() =>
+                    setCreateCustomFields((prev) => [
+                      ...prev,
+                      { key: `custom_${Date.now()}_${prev.length}`, label: '', type: 'TEXT', required: false },
+                    ])
+                  }
+                >
+                  + Add Custom Field
+                </Button>
               </>
             )}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => { setCreateOpen(false); reset(); }}>Cancel</Button>
+          <Button onClick={() => { setCreateOpen(false); reset(); setCreateCustomFields([]); }}>Cancel</Button>
           <Button variant="contained" onClick={handleSubmit(handleCreate)} disabled={submitting}>
             {submitting ? <CircularProgress size={18} /> : 'Create'}
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* Publish / Edit Public Hiring Post Dialog */}
+      {/* Publish / Edit Public Hiring Post & Custom Fields Dialog */}
       <Dialog open={Boolean(postDrive)} onClose={() => setPostDrive(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>Manage Public Hiring Post — {postDrive?.title}</DialogTitle>
+        <DialogTitle>Edit Drive &amp; Public Hiring Post — {postDrive?.title}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <FormControlLabel
@@ -334,6 +437,31 @@ function AdminHiringDrivesPage() {
               }
               label={<Typography variant="body2" fontWeight={500}>Show this drive on the HireFlow Public Careers Board</Typography>}
             />
+            <TextField
+              label="Drive Title"
+              fullWidth
+              size="small"
+              required
+              value={postForm.title}
+              onChange={(e) => setPostForm((p) => ({ ...p, title: e.target.value }))}
+            />
+            <TextField
+              label="Job Description (used for AI questions & JD Match)"
+              fullWidth
+              size="small"
+              multiline
+              rows={2}
+              value={postForm.jobDescription}
+              onChange={(e) => setPostForm((p) => ({ ...p, jobDescription: e.target.value }))}
+            />
+            <TextField
+              label="Required Skills (comma-separated)"
+              fullWidth
+              size="small"
+              value={postForm.requiredSkills}
+              onChange={(e) => setPostForm((p) => ({ ...p, requiredSkills: e.target.value }))}
+            />
+            <Divider />
             <TextField
               label="Post Headline"
               fullWidth
@@ -363,10 +491,86 @@ function AdminHiringDrivesPage() {
               label="Public Post Summary"
               fullWidth
               multiline
-              rows={3}
+              rows={2}
               value={postForm.postSummary}
               onChange={(e) => setPostForm((p) => ({ ...p, postSummary: e.target.value }))}
             />
+            <Divider />
+            <Typography variant="caption" fontWeight={600} color="text.secondary">
+              CUSTOM APPLICATION FIELDS
+            </Typography>
+            {(postForm.customFields || []).map((f, idx) => (
+              <Stack key={idx} direction="row" spacing={1} alignItems="center">
+                <TextField
+                  size="small"
+                  label="Field Label"
+                  fullWidth
+                  value={f.label}
+                  onChange={(e) => {
+                    const copy = [...postForm.customFields];
+                    copy[idx] = { ...copy[idx], label: e.target.value };
+                    setPostForm((p) => ({ ...p, customFields: copy }));
+                  }}
+                />
+                <TextField
+                  select
+                  size="small"
+                  label="Type"
+                  value={f.type || 'TEXT'}
+                  onChange={(e) => {
+                    const copy = [...postForm.customFields];
+                    copy[idx] = { ...copy[idx], type: e.target.value };
+                    setPostForm((p) => ({ ...p, customFields: copy }));
+                  }}
+                  sx={{ width: 120 }}
+                >
+                  <MenuItem value="TEXT">Text</MenuItem>
+                  <MenuItem value="NUMBER">Number</MenuItem>
+                  <MenuItem value="URL">URL</MenuItem>
+                  <MenuItem value="TEXTAREA">Long Text</MenuItem>
+                </TextField>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={Boolean(f.required)}
+                      onChange={(e) => {
+                        const copy = [...postForm.customFields];
+                        copy[idx] = { ...copy[idx], required: e.target.checked };
+                        setPostForm((p) => ({ ...p, customFields: copy }));
+                      }}
+                    />
+                  }
+                  label={<Typography variant="caption">Req</Typography>}
+                />
+                <IconButton
+                  size="small"
+                  onClick={() =>
+                    setPostForm((p) => ({
+                      ...p,
+                      customFields: p.customFields.filter((_, i) => i !== idx),
+                    }))
+                  }
+                >
+                  <DeleteOutline fontSize="small" />
+                </IconButton>
+              </Stack>
+            ))}
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() =>
+                setPostForm((p) => ({
+                  ...p,
+                  customFields: [
+                    ...(p.customFields || []),
+                    { key: `custom_${Date.now()}_${(p.customFields || []).length}`, label: '', type: 'TEXT', required: false },
+                  ],
+                }))
+              }
+            >
+              + Add Custom Field
+            </Button>
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

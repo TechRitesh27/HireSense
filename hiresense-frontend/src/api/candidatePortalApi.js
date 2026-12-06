@@ -3,6 +3,18 @@ import axiosInstance from './axiosInstance';
 export const getMyApplications = () =>
   axiosInstance.get('/candidate-portal/applications');
 
+export const getMyCandidateProfile = () =>
+  axiosInstance.get('/candidate-portal/profile');
+
+export const updateMyCandidateProfile = (data) =>
+  axiosInstance.put('/candidate-portal/profile', data);
+
+export const deleteMyCandidateResume = () =>
+  axiosInstance.delete('/candidate-portal/profile/resume');
+
+export const applyAuthenticated = (slug, data) =>
+  axiosInstance.post(`/candidate-portal/apply/${slug}`, data);
+
 export const getOpenDrives = () =>
   axiosInstance.get('/candidate-portal/drives');
 

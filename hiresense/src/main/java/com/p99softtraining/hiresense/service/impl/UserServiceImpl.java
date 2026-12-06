@@ -14,6 +14,7 @@ import com.p99softtraining.hiresense.entity.Company;
 import com.p99softtraining.hiresense.entity.User;
 import com.p99softtraining.hiresense.enums.AccountStatus;
 import com.p99softtraining.hiresense.enums.Role;
+import com.p99softtraining.hiresense.exception.OtpCooldownException;
 import com.p99softtraining.hiresense.exception.ResourceAlreadyExistsException;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.repository.CompanyRepository;
@@ -49,6 +50,7 @@ public class UserServiceImpl implements UserService {
     private String frontendUrl;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final long OTP_RESEND_COOLDOWN_SECONDS = 60L;
 
     @Override
     public AuthResponse register(RegisterRequest request) {
@@ -157,8 +159,19 @@ public class UserServiceImpl implements UserService {
         User user = userRepository.findByEmail(request.getEmail().trim())
                 .orElseThrow(() -> new ResourceNotFoundException("No account found for this email"));
 
+        LocalDateTime now = LocalDateTime.now();
+        if (user.getOtpSentAt() != null) {
+            LocalDateTime allowedAt = user.getOtpSentAt().plusSeconds(OTP_RESEND_COOLDOWN_SECONDS);
+            if (allowedAt.isAfter(now)) {
+                long remaining = Math.max(1L, java.time.temporal.ChronoUnit.SECONDS.between(now, allowedAt));
+                throw new OtpCooldownException(
+                        "Please wait " + remaining + "s before requesting a new OTP.", remaining);
+            }
+        }
+
         user.setOtpCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
-        user.setOtpExpiresAt(LocalDateTime.now().plusMinutes(15));
+        user.setOtpExpiresAt(now.plusMinutes(15));
+        user.setOtpSentAt(now);
         if (user.getInviteToken() == null) {
             user.setInviteToken(UUID.randomUUID().toString());
         }

@@ -1,17 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Box, Typography, Button, Card, CardContent, CardHeader,
-  Chip, Stack, Divider, CircularProgress, Alert,
-  Accordion, AccordionSummary, AccordionDetails,
-  List, ListItem, ListItemText, TextField, MenuItem,
+  Box, Typography, Card, CardContent, CardHeader,
+  Chip, Stack, Divider, CircularProgress, Alert, LinearProgress,
   Breadcrumbs, Link, Grid, Tabs, Tab,
 } from '@mui/material';
-import {
-  ExpandMore, AutoAwesome, PersonSearch, CheckCircleOutline,
-} from '@mui/icons-material';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { parseResume, getCandidateProfile } from '../../api/resumeApi';
+import { getCandidateProfile } from '../../api/resumeApi';
 import { getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 
 function TabPanel({ children, value, index }) {
@@ -30,17 +25,15 @@ function AdminCandidateDetailPage() {
   const [tab, setTab] = useState(0);
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
-  const [profileError, setProfileError] = useState('');
-  const [profileSuccess, setProfileSuccess] = useState('');
 
-  // Load existing profile
+  // Load automatically parsed profile
   const fetchProfile = async () => {
     try {
       setProfileLoading(true);
       const res = await getCandidateProfile(candidateId);
       setProfile(res.data);
     } catch {
-      // No profile yet — that's fine
+      // Auto-parse may still be running in the background
     } finally {
       setProfileLoading(false);
     }
@@ -49,21 +42,6 @@ function AdminCandidateDetailPage() {
   useEffect(() => {
     fetchProfile();
   }, [candidateId]);
-
-  const handleParseResume = async () => {
-    setProfileLoading(true);
-    setProfileError('');
-    setProfileSuccess('');
-    try {
-      const res = await parseResume(candidateId);
-      setProfile(res.data);
-      setProfileSuccess('Resume parsed successfully.');
-    } catch (err) {
-      setProfileError(err.response?.data || 'Failed to parse resume.');
-    } finally {
-      setProfileLoading(false);
-    }
-  };
 
   return (
     <AdminLayout>
@@ -94,71 +72,118 @@ function AdminCandidateDetailPage() {
         <Tab label="Session Questions" />
       </Tabs>
 
-      {/* ── Tab 0: Resume Profile ── */}
+      {/* ── Tab 0: Resume Profile & ATS Score ── */}
       <TabPanel value={tab} index={0}>
-        {profileError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setProfileError('')}>{profileError}</Alert>}
-        {profileSuccess && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setProfileSuccess('')}>{profileSuccess}</Alert>}
-
-        <Box sx={{ mb: 2 }}>
-          <Button
-            variant="contained"
-            startIcon={profileLoading ? <CircularProgress size={16} color="inherit" /> : <PersonSearch />}
-            onClick={handleParseResume}
-            disabled={profileLoading}
-          >
-            {profile ? 'Re-Parse Resume' : 'Parse Resume'}
-          </Button>
-        </Box>
-
         {profileLoading && !profile ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}><CircularProgress /></Box>
         ) : profile ? (
           <Grid container spacing={3}>
+            {/* ATS / JD Match Score */}
+            <Grid item xs={12}>
+              <Card variant="outlined">
+                <CardHeader
+                  title="ATS & Job Description Match"
+                  titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+                  action={
+                    <Chip
+                      label={`Status: ${profile.status}`}
+                      color={profile.status === 'PARSED' ? 'success' : 'error'}
+                      size="small"
+                      sx={{ mr: 1, mt: 0.5 }}
+                    />
+                  }
+                />
+                <Divider />
+                <CardContent>
+                  {profile.jdMatchScore != null ? (
+                    <Box sx={{ mb: 2 }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                        <Typography variant="body2" fontWeight={600}>
+                          ATS / JD Match Score
+                        </Typography>
+                        <Chip
+                          label={`${profile.jdMatchScore}% Match`}
+                          color={profile.jdMatchScore >= 70 ? 'success' : profile.jdMatchScore >= 40 ? 'warning' : 'error'}
+                          size="small"
+                        />
+                      </Box>
+                      <LinearProgress
+                        variant="determinate"
+                        value={profile.jdMatchScore}
+                        color={profile.jdMatchScore >= 70 ? 'success' : profile.jdMatchScore >= 40 ? 'warning' : 'error'}
+                        sx={{ height: 8, borderRadius: 4 }}
+                      />
+                    </Box>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      ATS score is computed when the hiring drive specifies required skills.
+                    </Typography>
+                  )}
+
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} md={6}>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
+                        Matched Skills
+                      </Typography>
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                        {profile.matchedSkills?.length > 0 ? (
+                          profile.matchedSkills.map((s) => (
+                            <Chip key={s} label={s} size="small" color="success" variant="outlined" />
+                          ))
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">None</Typography>
+                        )}
+                      </Box>
+                    </Grid>
+                    <Grid item xs={12} md={6}>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
+                        Missing Skills
+                      </Typography>
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                        {profile.missingSkills?.length > 0 ? (
+                          profile.missingSkills.map((s) => (
+                            <Chip key={s} label={s} size="small" color="error" variant="outlined" />
+                          ))
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">None</Typography>
+                        )}
+                      </Box>
+                    </Grid>
+                  </Grid>
+                </CardContent>
+              </Card>
+            </Grid>
+
             {/* Skills */}
             <Grid item xs={12} md={5}>
               <Card variant="outlined">
                 <CardHeader title="Skills & Technologies" titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }} />
                 <Divider />
                 <CardContent>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                    {(() => {
-                      const raw = profile.skills;
-                      let list = [];
-                      if (!raw) list = [];
-                      else if (Array.isArray(raw)) list = raw;
-                      else if (typeof raw === 'string') {
-                        try {
-                          const parsed = JSON.parse(raw);
-                          if (Array.isArray(parsed)) list = parsed;
-                          else if (parsed && typeof parsed === 'object') {
-                            if (Array.isArray(parsed.skills)) list = parsed.skills;
-                            else list = Object.values(parsed).flatMap(v => (typeof v === 'string' ? v.split(',') : []));
-                          } else {
-                            list = raw.split(',');
-                          }
-                        } catch (e) {
-                          list = raw.split(',');
-                        }
-                      } else if (typeof raw === 'object') {
-                        if (Array.isArray(raw.skills)) list = raw.skills;
-                        else list = Object.values(raw).flatMap(v => (typeof v === 'string' ? v.split(',') : []));
-                      }
-
-                      return list.length === 0 ? (
-                        <Typography variant="body2" color="text.secondary">No skills found.</Typography>
-                      ) : (
-                        list.map((skill) => (
-                          <Chip key={String(skill)} label={String(skill).trim()} size="small" variant="outlined" color="primary" />
-                        ))
-                      );
-                    })()}
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
+                    Primary Skills
+                  </Typography>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2 }}>
+                    {profile.primarySkills?.length > 0 ? (
+                      profile.primarySkills.map((skill) => (
+                        <Chip key={skill} label={skill} size="small" variant="outlined" color="primary" />
+                      ))
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">No primary skills extracted.</Typography>
+                    )}
                   </Box>
-                  <Box sx={{ mt: 1.5 }}>
-                    <Chip
-                      label={`Status: ${profile.status}`}
-                      color={profile.status === 'PARSED' ? 'success' : 'default'}
-                      size="small"
-                    />
+
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
+                    Secondary Skills
+                  </Typography>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                    {profile.secondarySkills?.length > 0 ? (
+                      profile.secondarySkills.map((skill) => (
+                        <Chip key={skill} label={skill} size="small" variant="outlined" />
+                      ))
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">No secondary skills extracted.</Typography>
+                    )}
                   </Box>
                 </CardContent>
               </Card>
@@ -170,29 +195,33 @@ function AdminCandidateDetailPage() {
                 <CardHeader title="Projects" titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }} />
                 <Divider />
                 <CardContent>
-                  <Stack spacing={2}>
-                    {profile.projects?.map((project) => (
-                      <Box key={project.id}>
-                        <Typography fontWeight={600}>{project.projectName}</Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-                          {project.description}
-                        </Typography>
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                          {project.techStack?.split(',').map((t) => (
-                            <Chip key={t} label={t.trim()} size="small" sx={{ fontSize: '0.7rem' }} />
-                          ))}
+                  {profile.projects?.length > 0 ? (
+                    <Stack spacing={2}>
+                      {profile.projects.map((project) => (
+                        <Box key={project.id || project.projectName}>
+                          <Typography fontWeight={600}>{project.projectName}</Typography>
+                          <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                            {project.description}
+                          </Typography>
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                            {project.techStack?.split(',').filter((t) => t.trim()).map((t) => (
+                              <Chip key={t} label={t.trim()} size="small" sx={{ fontSize: '0.7rem' }} />
+                            ))}
+                          </Box>
                         </Box>
-                      </Box>
-                    ))}
-                  </Stack>
+                      ))}
+                    </Stack>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">No projects extracted from resume.</Typography>
+                  )}
                 </CardContent>
               </Card>
             </Grid>
           </Grid>
         ) : (
-          <Box sx={{ textAlign: 'center', mt: 6 }}>
-            <Typography color="text.secondary">No profile yet. Click "Parse Resume" to extract skills and projects.</Typography>
-          </Box>
+          <Alert severity="info" sx={{ mt: 2 }}>
+            Resume intelligence and ATS score are generated automatically in the background after application submission. Refresh in a few seconds if it is still processing.
+          </Alert>
         )}
       </TabPanel>
 

@@ -13,12 +13,14 @@ import {
   Stack,
 } from '@mui/material';
 import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
+import { ArrowBack } from '@mui/icons-material';
 import {
   registerCompanySelfService,
   registerMemberByDomain,
   registerCandidateSelfService,
 } from '../../api/authApi';
 import { useAuth } from '../../context/AuthContext';
+import { REGEX } from '../../utils/validation';
 import { tokens } from '../../theme/theme';
 
 function RegisterPage() {
@@ -48,6 +50,22 @@ function RegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!REGEX.NAME.test(form.fullName.trim())) {
+      setError('Enter a valid full name (2-100 letters/spaces).');
+      return;
+    }
+    if (!REGEX.EMAIL.test(form.email.trim())) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (form.password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (tab === 'company' && (!form.companyName.trim() || !form.companyAddress.trim())) {
+      setError('Company name and address are required.');
+      return;
+    }
     setLoading(true);
     try {
       if (tab === 'company') {
@@ -95,6 +113,17 @@ function RegisterPage() {
       }}
     >
       <Box sx={{ width: '100%', maxWidth: 480 }}>
+        <Box sx={{ mb: 1.5 }}>
+          <Button
+            component={RouterLink}
+            to="/"
+            size="small"
+            startIcon={<ArrowBack fontSize="small" />}
+            sx={{ color: 'text.secondary' }}
+          >
+            Back to Home
+          </Button>
+        </Box>
         <Box sx={{ textAlign: 'center', mb: 3 }}>
           <Typography
             variant="h4"

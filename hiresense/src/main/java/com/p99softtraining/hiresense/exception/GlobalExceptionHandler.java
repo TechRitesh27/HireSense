@@ -8,6 +8,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
@@ -77,6 +78,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<String> handleAccessDenied(AccessDeniedException ex) {
         return new ResponseEntity<>(ex.getMessage(), HttpStatus.FORBIDDEN);
+    }
+
+    @ExceptionHandler(OtpCooldownException.class)
+    public ResponseEntity<Map<String, Object>> handleOtpCooldown(OtpCooldownException ex) {
+        return new ResponseEntity<>(Map.of(
+                "message", ex.getMessage(),
+                "resendAfterSeconds", ex.getResendAfterSeconds()
+        ), HttpStatus.TOO_MANY_REQUESTS);
     }
 
     @ExceptionHandler(IllegalStateException.class)

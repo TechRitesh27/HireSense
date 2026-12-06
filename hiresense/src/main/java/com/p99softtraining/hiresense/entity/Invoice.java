@@ -39,4 +39,16 @@ public class Invoice extends BaseEntity {
 
     @Column(name = "issued_at", nullable = false)
     private LocalDateTime issuedAt = LocalDateTime.now();
+
+    @Column(name = "payment_gateway", length = 50)
+    private String paymentGateway = "TEST_GATEWAY";
+
+    @Column(name = "payment_order_id", length = 120)
+    private String paymentOrderId;
+
+    @Column(name = "payment_id", length = 120)
+    private String paymentId;
+
+    @Column(name = "payment_method", length = 50)
+    private String paymentMethod;
 }

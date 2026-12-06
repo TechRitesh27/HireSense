@@ -1,9 +1,13 @@
 package com.p99softtraining.hiresense.dto.response;
 
+import com.p99softtraining.hiresense.dto.EducationEntry;
+import com.p99softtraining.hiresense.dto.ExperienceEntry;
 import com.p99softtraining.hiresense.enums.CandidateStatus;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Getter
@@ -29,6 +33,20 @@ public class CandidateResponse {
     private String branch;
 
     private Integer graduationYear;
+
+    private String experienceType;
+
+    private Double experienceYears;
+
+    private String currentCompany;
+
+    private String currentRole;
+
+    private Map<String, String> customResponses;
+
+    private List<EducationEntry> educations;
+
+    private List<ExperienceEntry> experiences;
 
     private String resumeUrl;
 

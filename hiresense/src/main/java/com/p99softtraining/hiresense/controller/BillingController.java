@@ -2,6 +2,7 @@ package com.p99softtraining.hiresense.controller;
 
 import com.p99softtraining.hiresense.dto.request.AssignPackRequest;
 import com.p99softtraining.hiresense.dto.request.CreateSubscriptionPackRequest;
+import com.p99softtraining.hiresense.dto.request.VerifyTestPaymentRequest;
 import com.p99softtraining.hiresense.dto.response.CompanyBillingDashboardResponse;
 import com.p99softtraining.hiresense.dto.response.SubscriptionPackResponse;
 import com.p99softtraining.hiresense.dto.response.SuperAdminDashboardResponse;
@@ -60,6 +61,22 @@ public class BillingController {
             @Valid @RequestBody AssignPackRequest request
     ) {
         return new ResponseEntity<>(billingService.subscribeCurrentCompany(request), HttpStatus.CREATED);
+    }
+
+    @PostMapping("/checkout/create-order")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<CompanyBillingDashboardResponse.InvoiceItem> createTestCheckoutOrder(
+            @Valid @RequestBody AssignPackRequest request
+    ) {
+        return new ResponseEntity<>(billingService.createTestCheckoutOrder(request), HttpStatus.CREATED);
+    }
+
+    @PostMapping("/checkout/verify")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<CompanyBillingDashboardResponse.InvoiceItem> verifyTestCheckoutPayment(
+            @Valid @RequestBody VerifyTestPaymentRequest request
+    ) {
+        return ResponseEntity.ok(billingService.verifyTestCheckoutPayment(request));
     }
 
     @GetMapping("/company/dashboard")

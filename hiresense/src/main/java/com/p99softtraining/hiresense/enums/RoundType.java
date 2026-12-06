@@ -4,6 +4,7 @@ public enum RoundType {
     TECHNICAL,
     HR,
     ASSESSMENT,
+    CODING,
     GD,
     CUSTOM
 }

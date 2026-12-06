@@ -1,10 +1,13 @@
 package com.p99softtraining.hiresense.dto.request;
 
+import com.p99softtraining.hiresense.enums.DeliveryMode;
 import com.p99softtraining.hiresense.enums.RoundType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
+
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
@@ -19,4 +22,22 @@ public class CreateInterviewRoundRequest {
     private Integer roundOrder = 1;
 
     private Double cutoffScore = 0.0;
+
+    private DeliveryMode deliveryMode = DeliveryMode.ONLINE;
+
+    private Boolean requiresInterviewer;
+
+    private Boolean requiresQuestionScreen;
+
+    private Boolean requiresCodingScreen;
+
+    private Boolean isGroupRound;
+
+    private String meetingLink;
+
+    private String venueAddress;
+
+    private LocalDateTime scheduledAt;
+
+    private String instructions;
 }

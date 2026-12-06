@@ -21,6 +21,7 @@ import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.service.CandidateService;
 import com.p99softtraining.hiresense.service.EmailQueueService;
+import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import com.p99softtraining.hiresense.service.SpreadsheetDownloader;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,7 @@ public class CandidateServiceImpl implements CandidateService {
     private final HiringDriveRepository hiringDriveRepository;
     private final SecurityService securityService;
     private final EmailQueueService emailQueueService;
+    private final ResumeIntelligenceService resumeIntelligenceService;
     private final CandidateMapper candidateMapper;
     private final List<CandidateFileParser> fileParsers;
     private final List<SpreadsheetDownloader> spreadsheetDownloaders;
@@ -61,8 +63,12 @@ public class CandidateServiceImpl implements CandidateService {
         }
 
         Candidate candidate = candidateMapper.toEntity(request, hiringDrive);
+        Candidate saved = candidateRepository.save(candidate);
+        if (saved.getResumeUrl() != null && !saved.getResumeUrl().isBlank()) {
+            resumeIntelligenceService.parseResumeAsync(saved.getId());
+        }
 
-        return candidateMapper.toResponse(candidateRepository.save(candidate));
+        return candidateMapper.toResponse(saved);
     }
 
     @Override

@@ -33,17 +33,38 @@ public class Candidate extends BaseEntity {
     @Column(nullable = false, length = 30)
     private String phone;
 
-    @Column(nullable = false)
+    @Column(nullable = true)
     private String collegeName;
 
-    @Column(nullable = false)
+    @Column(nullable = true)
     private String degree;
 
-    @Column(nullable = false)
+    @Column(nullable = true)
     private String branch;
 
-    @Column(nullable = false)
+    @Column(nullable = true)
     private Integer graduationYear;
+
+    @Column(name = "experience_type", length = 30)
+    private String experienceType = "FRESHER";
+
+    @Column(name = "experience_years")
+    private Double experienceYears = 0.0;
+
+    @Column(name = "current_company", length = 255)
+    private String currentCompany;
+
+    @Column(name = "current_job_role", length = 255)
+    private String currentRole;
+
+    @Column(name = "custom_responses_json", columnDefinition = "TEXT")
+    private String customResponsesJson;
+
+    @Column(name = "education_json", columnDefinition = "TEXT")
+    private String educationJson;
+
+    @Column(name = "experience_json", columnDefinition = "TEXT")
+    private String experienceJson;
 
     @Column(nullable = false, length = 1000)
     private String resumeUrl;

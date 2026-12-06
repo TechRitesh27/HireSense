@@ -1,6 +1,9 @@
 package com.p99softtraining.hiresense.service.impl;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.p99softtraining.hiresense.config.CacheConfig;
+import com.p99softtraining.hiresense.dto.CustomFormField;
 import com.p99softtraining.hiresense.dto.request.CreateHiringDriveRequest;
 import com.p99softtraining.hiresense.dto.request.UpdateHiringDrivePostRequest;
 import com.p99softtraining.hiresense.dto.request.UpdateHiringDriveStatusRequest;
@@ -48,6 +51,7 @@ public class HiringDriveServiceImpl implements HiringDriveService {
     private final UserRepository userRepository;
     private final CandidateRepository candidateRepository;
     private final InterviewSessionRepository sessionRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     @Transactional
@@ -78,6 +82,7 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         hiringDrive.setPostSummary(request.getPostSummary());
         hiringDrive.setLocation(request.getLocation());
         hiringDrive.setEmploymentType(request.getEmploymentType());
+        hiringDrive.setCustomFieldsJson(serializeCustomFields(request.getCustomFields()));
         hiringDrive.setStatus(HiringDriveStatus.DRAFT);
         hiringDrive.setStartDate(request.getStartDate());
         hiringDrive.setEndDate(request.getEndDate());
@@ -145,6 +150,18 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         }
 
         hiringDrive.setPublishedToBoard(request.isPublishedToBoard());
+        if (request.getTitle() != null && !request.getTitle().isBlank()) {
+            hiringDrive.setTitle(request.getTitle().trim());
+        }
+        if (request.getDescription() != null) {
+            hiringDrive.setDescription(request.getDescription());
+        }
+        if (request.getJobDescription() != null) {
+            hiringDrive.setJobDescription(request.getJobDescription());
+        }
+        if (request.getRequiredSkills() != null) {
+            hiringDrive.setRequiredSkills(request.getRequiredSkills());
+        }
         if (request.getPostTitle() != null && !request.getPostTitle().isBlank()) {
             hiringDrive.setPostTitle(request.getPostTitle().trim());
         } else if (hiringDrive.getPostTitle() == null || hiringDrive.getPostTitle().isBlank()) {
@@ -153,6 +170,9 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         hiringDrive.setPostSummary(request.getPostSummary());
         hiringDrive.setLocation(request.getLocation());
         hiringDrive.setEmploymentType(request.getEmploymentType());
+        if (request.getCustomFields() != null) {
+            hiringDrive.setCustomFieldsJson(serializeCustomFields(request.getCustomFields()));
+        }
 
         return mapHiringDrive(hiringDriveRepository.save(hiringDrive));
     }
@@ -316,6 +336,7 @@ public class HiringDriveServiceImpl implements HiringDriveService {
                 .postSummary(hiringDrive.getPostSummary())
                 .location(hiringDrive.getLocation())
                 .employmentType(hiringDrive.getEmploymentType())
+                .customFields(deserializeCustomFields(hiringDrive.getCustomFieldsJson()))
                 .status(hiringDrive.getStatus())
                 .startDate(hiringDrive.getStartDate())
                 .endDate(hiringDrive.getEndDate())
@@ -334,5 +355,23 @@ public class HiringDriveServiceImpl implements HiringDriveService {
             base = "drive";
         }
         return base + "-" + UUID.randomUUID().toString().substring(0, 6);
+    }
+
+    private String serializeCustomFields(List<CustomFormField> fields) {
+        if (fields == null || fields.isEmpty()) return null;
+        try {
+            return objectMapper.writeValueAsString(fields);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private List<CustomFormField> deserializeCustomFields(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<CustomFormField>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 }

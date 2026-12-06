@@ -17,4 +17,6 @@ public interface InterviewRoundService {
     int shortlistCandidates(UUID hiringDriveId, UUID roundId, ShortlistCandidatesRequest request);
 
     int recordBulkRoundScores(UUID hiringDriveId, UUID roundId, BulkRoundScoreRequest request);
+
+    int inviteCandidatesToRound(UUID hiringDriveId, UUID roundId);
 }

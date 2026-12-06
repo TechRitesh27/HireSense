@@ -13,6 +13,7 @@ import com.p99softtraining.hiresense.repository.CandidateProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.service.EmailQueueService;
+import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import com.p99softtraining.hiresense.service.SpreadsheetDownloader;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,8 @@ class CandidateServiceImplTest {
     @Mock
     private EmailQueueService emailQueueService;
     @Mock
+    private ResumeIntelligenceService resumeIntelligenceService;
+    @Mock
     private CandidateMapper candidateMapper;
     @Mock
     private CandidateFileParser fileParser;
@@ -58,6 +61,7 @@ class CandidateServiceImplTest {
                 hiringDriveRepository,
                 securityService,
                 emailQueueService,
+                resumeIntelligenceService,
                 candidateMapper,
                 List.of(fileParser),
                 List.of(spreadsheetDownloader)

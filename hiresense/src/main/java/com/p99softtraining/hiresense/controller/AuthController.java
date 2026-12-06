@@ -52,12 +52,13 @@ public class AuthController {
     }
 
     @PostMapping("/resend-otp")
-    public ResponseEntity<java.util.Map<String, String>> resendOtp(
+    public ResponseEntity<java.util.Map<String, Object>> resendOtp(
             @Valid @RequestBody ResendOtpRequest request
     ) {
         userService.resendOtp(request);
         return ResponseEntity.ok(java.util.Map.of(
-                "message", "A new 6-digit verification OTP has been queued for your email."
+                "message", "A new 6-digit verification OTP has been queued for your email.",
+                "resendAfterSeconds", 60
         ));
     }
 

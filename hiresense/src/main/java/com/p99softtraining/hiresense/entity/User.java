@@ -46,4 +46,7 @@ public class User extends BaseEntity{
 
     @Column(name = "otp_expires_at")
     private LocalDateTime otpExpiresAt;
+
+    @Column(name = "otp_sent_at")
+    private LocalDateTime otpSentAt;
 }

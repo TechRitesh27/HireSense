@@ -22,8 +22,8 @@ RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 # Copy the fat JAR from the build stage
 COPY --from=builder /app/target/hiresense-0.0.1-SNAPSHOT.jar app.jar
 
-# Set ownership
-RUN chown appuser:appgroup app.jar
+# Set ownership and writable uploads directory for non-root appuser
+RUN mkdir -p /app/uploads/resumes && chown -R appuser:appgroup /app/app.jar /app/uploads
 
 USER appuser
 

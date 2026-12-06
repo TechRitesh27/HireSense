@@ -1,10 +1,12 @@
 package com.p99softtraining.hiresense.dto.response;
 
+import com.p99softtraining.hiresense.dto.CustomFormField;
 import com.p99softtraining.hiresense.enums.HiringDriveStatus;
 import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -36,6 +38,8 @@ public class HiringDriveResponse {
     private String location;
 
     private String employmentType;
+
+    private List<CustomFormField> customFields;
 
     private HiringDriveStatus status;
 

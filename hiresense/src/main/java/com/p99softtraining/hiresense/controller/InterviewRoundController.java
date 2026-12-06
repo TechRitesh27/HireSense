@@ -66,4 +66,14 @@ public class InterviewRoundController {
         int savedCount = interviewRoundService.recordBulkRoundScores(hiringDriveId, roundId, request);
         return ResponseEntity.ok(Map.of("savedCount", savedCount));
     }
+
+    @PostMapping("/{roundId}/invite")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Map<String, Integer>> inviteCandidates(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID roundId
+    ) {
+        int invitedCount = interviewRoundService.inviteCandidatesToRound(hiringDriveId, roundId);
+        return ResponseEntity.ok(Map.of("invitedCount", invitedCount));
+    }
 }

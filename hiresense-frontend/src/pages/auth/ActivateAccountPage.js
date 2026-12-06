@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   Card,
@@ -30,6 +30,15 @@ function ActivateAccountPage() {
   const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  const [otpCooldown, setOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setOtpCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCooldown]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -89,8 +98,15 @@ function ActivateAccountPage() {
     try {
       const res = await resendOtp(email.trim());
       setInfo(res.data?.message || 'A new 6-digit OTP has been queued for your email.');
+      if (res.data?.resendAfterSeconds) {
+        setOtpCooldown(Number(res.data.resendAfterSeconds));
+      }
     } catch (err) {
-      setError(err.response?.data || 'Failed to resend OTP.');
+      const data = err.response?.data;
+      if (data?.resendAfterSeconds) {
+        setOtpCooldown(Number(data.resendAfterSeconds));
+      }
+      setError(data?.message || data || 'Failed to resend OTP.');
     } finally {
       setResending(false);
     }
@@ -163,8 +179,8 @@ function ActivateAccountPage() {
                 <Button type="submit" variant="contained" size="large" disabled={loading}>
                   {loading ? <CircularProgress size={20} color="inherit" /> : 'Verify & Activate Account'}
                 </Button>
-                <Button variant="outlined" size="small" disabled={resending} onClick={handleResendOtp}>
-                  {resending ? 'Sending OTP...' : 'Resend 6-Digit OTP'}
+                <Button variant="outlined" size="small" disabled={resending || otpCooldown > 0} onClick={handleResendOtp}>
+                  {resending ? 'Sending OTP...' : otpCooldown > 0 ? `Resend OTP (${otpCooldown}s)` : 'Resend 6-Digit OTP'}
                 </Button>
                 <Box sx={{ textAlign: 'center', pt: 0.5 }}>
                   <Typography variant="body2" color="text.secondary">

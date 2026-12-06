@@ -42,6 +42,10 @@ public class CompanyBillingDashboardResponse {
         private Double amountInr;
         private InvoiceStatus status;
         private LocalDateTime issuedAt;
+        private String paymentGateway;
+        private String paymentOrderId;
+        private String paymentId;
+        private String paymentMethod;
     }
 
     @Getter

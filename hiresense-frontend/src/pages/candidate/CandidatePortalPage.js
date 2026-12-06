@@ -11,13 +11,25 @@ import {
   Alert,
   Stack,
   Chip,
+  Tabs,
+  Tab,
+  TextField,
 } from '@mui/material';
-import { Code, OpenInNew, WorkOutline } from '@mui/icons-material';
+import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
-import { PageHeader, StatusBadge, EmptyState } from '../../components/ui';
-import { getMyApplications, getOpenDrives } from '../../api/candidatePortalApi';
+import { PageHeader, StatusBadge, EmptyState, EducationExperienceSection, ResumePreviewDialog } from '../../components/ui';
+import {
+  getMyApplications,
+  getOpenDrives,
+  getMyCandidateProfile,
+  updateMyCandidateProfile,
+  deleteMyCandidateResume,
+} from '../../api/candidatePortalApi';
+import { uploadPublicResume } from '../../api/publicApi';
 import { getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
+import { REGEX } from '../../utils/validation';
+import { tokens } from '../../theme/theme';
 
 const STATUS_BADGE_VARIANT = {
   IMPORTED: 'neutral',
@@ -30,21 +42,44 @@ const STATUS_BADGE_VARIANT = {
 
 function CandidatePortalPage() {
   const navigate = useNavigate();
+  const [tab, setTab] = useState('applications');
   const [applications, setApplications] = useState([]);
   const [openDrives, setOpenDrives] = useState([]);
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingResume, setUploadingResume] = useState(false);
+  const [deletingResume, setDeletingResume] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState('');
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+    };
+  }, [localPreviewUrl]);
 
   useEffect(() => {
     const load = async () => {
       try {
         setLoading(true);
-        const [appRes, drivesRes] = await Promise.all([
+        const [appRes, drivesRes, profRes] = await Promise.all([
           getMyApplications(),
           getOpenDrives(),
+          getMyCandidateProfile(),
         ]);
         setApplications(appRes.data);
         setOpenDrives(drivesRes.data);
+        const p = profRes.data;
+        if ((!p.educations || p.educations.length === 0) && (p.collegeName || p.degree)) {
+          p.educations = [{ collegeName: p.collegeName, degree: p.degree, branch: p.branch, graduationYear: p.graduationYear || '' }];
+        }
+        if ((!p.experiences || p.experiences.length === 0) && (p.currentCompany || p.currentRole)) {
+          p.experiences = [{ company: p.currentCompany, jobRole: p.currentRole, years: p.experienceYears || '', description: '' }];
+        }
+        setProfile(p);
       } catch {
         setError('Failed to load your candidate portal.');
       } finally {
@@ -54,146 +89,414 @@ function CandidatePortalPage() {
     load();
   }, []);
 
+  const handleProfileChange = (field) => (e) => {
+    setProfile((prev) => ({ ...prev, [field]: e.target.value }));
+  };
+
+  const handleResumeUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingResume(true);
+    setError('');
+    try {
+      const res = await uploadPublicResume(file);
+      if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+      setLocalPreviewUrl(URL.createObjectURL(file));
+      setProfile((prev) => ({
+        ...prev,
+        resumeUrl: res.data.resumeUrl,
+        resumeFileName: res.data.fileName || file.name,
+      }));
+      setSuccess('Resume uploaded! Click "Save Reusable Profile" to store it for 1-click applications.');
+    } catch (err) {
+      setError(err.response?.data || 'Resume upload failed (PDF/DOCX up to 5MB).');
+    } finally {
+      setUploadingResume(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDeleteResume = async () => {
+    setDeletingResume(true);
+    setError('');
+    setSuccess('');
+    try {
+      await deleteMyCandidateResume();
+      if (localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+        setLocalPreviewUrl('');
+      }
+      setProfile((prev) => ({
+        ...prev,
+        resumeUrl: '',
+        resumeFileName: '',
+      }));
+      setSuccess('Resume deleted from your profile.');
+    } catch (err) {
+      setError(err.response?.data || 'Failed to delete resume.');
+    } finally {
+      setDeletingResume(false);
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    if (!REGEX.NAME.test((profile.fullName || '').trim())) {
+      setError('Enter a valid full name.');
+      return;
+    }
+    if (profile.phone && !REGEX.PHONE.test(profile.phone.trim())) {
+      setError('Enter a valid phone number (7-15 digits).');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      const cleanEdus = (profile.educations || [])
+        .filter((ed) => ed.collegeName?.trim() || ed.degree?.trim())
+        .map((ed) => ({
+          ...ed,
+          graduationYear: ed.graduationYear ? Number(ed.graduationYear) : null,
+        }));
+      const cleanExps = (profile.experiences || [])
+        .filter((ex) => ex.company?.trim() || ex.jobRole?.trim())
+        .map((ex) => ({
+          ...ex,
+          years: ex.years ? Number(ex.years) : 0,
+        }));
+
+      const res = await updateMyCandidateProfile({
+        ...profile,
+        educations: cleanEdus,
+        experiences: cleanExps,
+        experienceYears: cleanExps.reduce((sum, x) => sum + (x.years || 0), 0),
+        graduationYear: cleanEdus[0]?.graduationYear || null,
+      });
+      setProfile(res.data);
+      setSuccess('Profile & reusable resume saved! All future applications will auto-fill.');
+    } catch (err) {
+      setError(err.response?.data || 'Failed to save profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   return (
     <CandidateLayout>
       <PageHeader
-        title="My Applications & Assessments"
-        subtitle="Track your hiring progress, take assigned MCQ & coding tests, and browse open drives."
+        title="Candidate Portal"
+        subtitle="Track your applications, take assigned MCQ & coding tests, and manage your reusable profile & resume."
       />
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
+
+      <Tabs
+        value={tab}
+        onChange={(_, v) => setTab(v)}
+        sx={{ mb: 3, borderBottom: `1px solid ${tokens.border}` }}
+      >
+        <Tab value="applications" label={`My Applications (${applications.length})`} />
+        <Tab value="profile" icon={<PersonOutline fontSize="small" />} iconPosition="start" label="My Profile & Resume" />
+        <Tab value="drives" label={`Open Drives (${openDrives.length})`} />
+      </Tabs>
 
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
-      ) : (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {/* Applications */}
-          <Box>
-            <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-              Your Applications ({applications.length})
-            </Typography>
-            {applications.length === 0 ? (
-              <EmptyState
-                icon={<WorkOutline />}
-                title="No applications yet"
-                description="Apply to any open hiring drive below using your registered email address."
-              />
-            ) : (
-              <Grid container spacing={2}>
-                {applications.map((app) => (
-                  <Grid item xs={12} md={6} key={app.candidateId}>
-                    <Card sx={{ height: '100%' }}>
-                      <CardContent sx={{ p: 2.5 }}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                          <Box>
-                            <Typography variant="caption" color="text.secondary">
-                              {app.companyName}
-                            </Typography>
-                            <Typography variant="h6" fontWeight={700}>
-                              {app.driveTitle}
-                            </Typography>
-                          </Box>
-                          <StatusBadge
-                            label={getCandidateWorkflowLabel(app.status)}
-                            variant={STATUS_BADGE_VARIANT[app.status] || 'neutral'}
-                          />
-                        </Box>
+      ) : tab === 'applications' ? (
+        applications.length === 0 ? (
+          <EmptyState
+            icon={<WorkOutline />}
+            title="No applications yet"
+            description="Complete your profile once, then apply to any open hiring drive with 1 click."
+            action={
+              <Button variant="contained" onClick={() => setTab('drives')}>
+                Browse Open Drives
+              </Button>
+            }
+          />
+        ) : (
+          <Grid container spacing={2}>
+            {applications.map((app) => (
+              <Grid item xs={12} md={6} key={app.candidateId}>
+                <Card sx={{ height: '100%' }}>
+                  <CardContent sx={{ p: 2.5 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
+                      <Box>
+                        <Typography variant="caption" color="text.secondary">
+                          {app.companyName}
+                        </Typography>
+                        <Typography variant="h6" fontWeight={700}>
+                          {app.driveTitle}
+                        </Typography>
+                      </Box>
+                      <StatusBadge
+                        label={getCandidateWorkflowLabel(app.status)}
+                        variant={STATUS_BADGE_VARIANT[app.status] || 'neutral'}
+                      />
+                    </Box>
 
-                        {app.decisionNotes && (
-                          <Alert severity={app.status === 'SELECTED' ? 'success' : 'info'} sx={{ my: 1.5 }}>
-                            {app.decisionNotes}
-                          </Alert>
-                        )}
+                    {app.decisionNotes && (
+                      <Alert severity={app.status === 'SELECTED' ? 'success' : 'info'} sx={{ my: 1.5 }}>
+                        {app.decisionNotes}
+                      </Alert>
+                    )}
 
-                        {app.assessments?.length > 0 && (
-                          <Box sx={{ mt: 2 }}>
-                            <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                              ONLINE ASSESSMENTS (MCQ &amp; CODING)
-                            </Typography>
-                            <Stack spacing={1}>
-                              {app.assessments.map((a) => (
-                                <Box
-                                  key={a.roundId}
-                                  sx={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    p: 1.25,
-                                    borderRadius: 2,
-                                    border: '1px solid #e4e4e7',
-                                  }}
-                                >
-                                  <Box>
-                                    <Typography variant="body2" fontWeight={600}>{a.title}</Typography>
-                                    <Typography variant="caption" color="text.secondary">
-                                      {a.roundName} · {a.durationMinutes} min
-                                    </Typography>
-                                  </Box>
-                                  {a.submitted ? (
-                                    <StatusBadge label={`Submitted (${a.mcqScore ?? 0}%)`} variant="success" />
-                                  ) : (
-                                    <Button
-                                      size="small"
-                                      variant="contained"
-                                      startIcon={<Code fontSize="small" />}
-                                      onClick={() => navigate(`/candidate/assessments/${a.roundId}`)}
-                                    >
-                                      Start Test
-                                    </Button>
-                                  )}
-                                </Box>
-                              ))}
-                            </Stack>
-                          </Box>
-                        )}
-                      </CardContent>
-                    </Card>
-                  </Grid>
-                ))}
-              </Grid>
-            )}
-          </Box>
-
-          {/* Open Drives */}
-          <Box>
-            <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-              Open Hiring Drives ({openDrives.length})
-            </Typography>
-            <Grid container spacing={2}>
-              {openDrives.map((d) => (
-                <Grid item xs={12} sm={6} md={4} key={d.hiringDriveId}>
-                  <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                    <CardContent sx={{ flex: 1, p: 2.5 }}>
-                      <Typography variant="caption" color="text.secondary">{d.companyName}</Typography>
-                      <Typography variant="subtitle1" fontWeight={700} gutterBottom>{d.title}</Typography>
-                      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                        {d.description || d.jobDescription || 'Active technical hiring drive'}
-                      </Typography>
-                      {d.requiredSkills && (
-                        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                          {d.requiredSkills.split(',').slice(0, 4).map((s) => (
-                            <Chip key={s.trim()} label={s.trim()} size="small" variant="outlined" />
+                    {app.rounds?.length > 0 && (
+                      <Box sx={{ mt: 2 }}>
+                        <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                          HIRING ROUNDS &amp; CONDUCTION
+                        </Typography>
+                        <Stack spacing={1}>
+                          {app.rounds.map((r) => (
+                            <Box
+                              key={r.roundId}
+                              sx={{
+                                p: 1.25,
+                                borderRadius: 2,
+                                border: '1px solid #e4e4e7',
+                                bgcolor: tokens.bg,
+                              }}
+                            >
+                              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                                <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+                                  <Typography variant="body2" fontWeight={600}>
+                                    {r.roundOrder}. {r.name}
+                                  </Typography>
+                                  <Chip label={r.roundType} size="small" variant="outlined" />
+                                  <Chip
+                                    label={r.deliveryMode || 'ONLINE'}
+                                    size="small"
+                                    color={r.deliveryMode === 'OFFLINE' ? 'warning' : 'info'}
+                                    variant="outlined"
+                                  />
+                                  {r.isGroupRound && <Chip label="Group" size="small" color="secondary" variant="outlined" />}
+                                </Stack>
+                                {r.deliveryMode !== 'OFFLINE' && r.meetingLink && (
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    component="a"
+                                    href={r.meetingLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    endIcon={<OpenInNew fontSize="small" />}
+                                  >
+                                    {r.isGroupRound ? 'Join Group Call' : 'Join Call'}
+                                  </Button>
+                                )}
+                              </Box>
+                              {r.scheduledAt && (
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                                  Scheduled: {String(r.scheduledAt).replace('T', ' ').slice(0, 16)}
+                                </Typography>
+                              )}
+                              {r.deliveryMode === 'OFFLINE' && r.venueAddress && (
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                                  Venue: <b>{r.venueAddress}</b>
+                                </Typography>
+                              )}
+                              {r.instructions && (
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                                  {r.instructions}
+                                </Typography>
+                              )}
+                            </Box>
                           ))}
-                        </Box>
-                      )}
-                    </CardContent>
-                    <CardActions sx={{ px: 2.5, pb: 2.5 }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        endIcon={<OpenInNew fontSize="small" />}
-                        onClick={() => navigate(`/apply/${d.publicSlug}`)}
-                      >
-                        Apply Now
-                      </Button>
-                    </CardActions>
-                  </Card>
-                </Grid>
-              ))}
+                        </Stack>
+                      </Box>
+                    )}
+
+                    {app.assessments?.length > 0 && (
+                      <Box sx={{ mt: 2 }}>
+                        <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                          ONLINE ASSESSMENTS (MCQ &amp; CODING)
+                        </Typography>
+                        <Stack spacing={1}>
+                          {app.assessments.map((a) => (
+                            <Box
+                              key={a.roundId}
+                              sx={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                p: 1.25,
+                                borderRadius: 2,
+                                border: '1px solid #e4e4e7',
+                              }}
+                            >
+                              <Box>
+                                <Typography variant="body2" fontWeight={600}>{a.title}</Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {a.roundName} · {a.durationMinutes} min
+                                </Typography>
+                              </Box>
+                              {a.submitted ? (
+                                <StatusBadge label={`Submitted (${a.mcqScore ?? 0}%)`} variant="success" />
+                              ) : (
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  startIcon={<Code fontSize="small" />}
+                                  onClick={() => navigate(`/candidate/assessments/${a.roundId}`)}
+                                >
+                                  Start Test
+                                </Button>
+                              )}
+                            </Box>
+                          ))}
+                        </Stack>
+                      </Box>
+                    )}
+                  </CardContent>
+                </Card>
+              </Grid>
+            ))}
+          </Grid>
+        )
+      ) : tab === 'profile' && profile ? (
+        <Card sx={{ maxWidth: 680 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+              Reusable Candidate Profile
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+              Save your details and resume once—every new hiring drive you apply to will auto-fill automatically.
+            </Typography>
+
+            <Box component="form" onSubmit={handleSaveProfile}>
+              <Stack spacing={2}>
+                <TextField label="Full Name" fullWidth value={profile.fullName || ''} onChange={handleProfileChange('fullName')} />
+                <TextField label="Email" fullWidth disabled value={profile.email || ''} />
+                <TextField label="Phone Number" fullWidth value={profile.phone || ''} onChange={handleProfileChange('phone')} />
+
+                <Tabs
+                  value={profile.experienceType || 'FRESHER'}
+                  onChange={(_, v) => setProfile((p) => ({ ...p, experienceType: v }))}
+                  sx={{ borderBottom: `1px solid ${tokens.border}` }}
+                >
+                  <Tab value="FRESHER" label="Fresher / Student" />
+                  <Tab value="EXPERIENCED" label="Experienced Professional" />
+                </Tabs>
+
+                <EducationExperienceSection
+                  experienceType={profile.experienceType || 'FRESHER'}
+                  educations={profile.educations || []}
+                  onChangeEducations={(educations) => setProfile((p) => ({ ...p, educations }))}
+                  experiences={profile.experiences || []}
+                  onChangeExperiences={(experiences) => setProfile((p) => ({ ...p, experiences }))}
+                />
+
+                <Box sx={{ p: 2, borderRadius: 2, border: `1px solid ${tokens.border}`, bgcolor: tokens.bg }}>
+                  <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>
+                    Saved Default Resume (PDF or DOCX)
+                  </Typography>
+                  {profile.resumeUrl && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+                      Current: <b>{profile.resumeFileName || profile.resumeUrl}</b>
+                    </Typography>
+                  )}
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    <Button component="label" variant="outlined" startIcon={<UploadFile />} disabled={uploadingResume || deletingResume}>
+                      {uploadingResume ? 'Uploading...' : profile.resumeUrl ? 'Replace Resume' : 'Upload Resume'}
+                      <input
+                        type="file"
+                        hidden
+                        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        onChange={handleResumeUpload}
+                      />
+                    </Button>
+                    {profile.resumeUrl && (
+                      <>
+                        <Button
+                          variant="outlined"
+                          startIcon={<Visibility />}
+                          onClick={() => setPreviewOpen(true)}
+                          disabled={uploadingResume || deletingResume}
+                        >
+                          Preview
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          startIcon={<DeleteOutline />}
+                          onClick={handleDeleteResume}
+                          disabled={uploadingResume || deletingResume}
+                        >
+                          {deletingResume ? 'Deleting...' : 'Delete'}
+                        </Button>
+                      </>
+                    )}
+                  </Stack>
+                </Box>
+
+                <Button type="submit" variant="contained" size="large" disabled={savingProfile}>
+                  {savingProfile ? 'Saving...' : 'Save Reusable Profile'}
+                </Button>
+              </Stack>
+            </Box>
+          </CardContent>
+        </Card>
+      ) : (
+        <Grid container spacing={2}>
+          {openDrives.map((d) => {
+            const isApplied = Boolean(d.alreadyApplied) || applications.some((a) => a.hiringDriveId === d.hiringDriveId);
+            return (
+            <Grid item xs={12} sm={6} md={4} key={d.hiringDriveId}>
+              <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                <CardContent sx={{ flex: 1, p: 2.5 }}>
+                  <Typography variant="caption" color="text.secondary">{d.companyName}</Typography>
+                  <Typography variant="subtitle1" fontWeight={700} gutterBottom>{d.postTitle || d.title}</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                    {d.postSummary || d.description || d.jobDescription || 'Active technical hiring drive'}
+                  </Typography>
+                  {d.requiredSkills && (
+                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                      {d.requiredSkills.split(',').slice(0, 4).map((s) => (
+                        <Chip key={s.trim()} label={s.trim()} size="small" variant="outlined" />
+                      ))}
+                    </Box>
+                  )}
+                </CardContent>
+                <CardActions sx={{ px: 2.5, pb: 2.5 }}>
+                  {isApplied ? (
+                    <Button
+                      fullWidth
+                      size="small"
+                      variant="outlined"
+                      color="success"
+                      disabled
+                      startIcon={<CheckCircleOutline fontSize="small" />}
+                    >
+                      Already Applied
+                    </Button>
+                  ) : (
+                    <Button
+                      fullWidth
+                      size="small"
+                      variant="contained"
+                      endIcon={<OpenInNew fontSize="small" />}
+                      onClick={() => navigate(`/apply/${d.publicSlug}`)}
+                    >
+                      1-Click Apply
+                    </Button>
+                  )}
+                </CardActions>
+              </Card>
             </Grid>
-          </Box>
-        </Box>
+            );
+          })}
+        </Grid>
       )}
+
+      <ResumePreviewDialog
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        resumeUrl={profile?.resumeUrl}
+        fileName={profile?.resumeFileName}
+        localBlobUrl={localPreviewUrl}
+      />
     </CandidateLayout>
   );
 }

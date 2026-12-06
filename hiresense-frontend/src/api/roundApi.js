@@ -11,3 +11,6 @@ export const shortlistCandidates = (hiringDriveId, roundId, data) =>
 
 export const recordBulkRoundScores = (hiringDriveId, roundId, scores) =>
   axiosInstance.post(`/hiring-drives/${hiringDriveId}/rounds/${roundId}/scores`, { scores });
+
+export const inviteCandidatesToRound = (hiringDriveId, roundId) =>
+  axiosInstance.post(`/hiring-drives/${hiringDriveId}/rounds/${roundId}/invite`);

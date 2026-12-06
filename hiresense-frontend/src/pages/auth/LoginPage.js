@@ -12,7 +12,7 @@ import {
   IconButton,
   Divider,
 } from '@mui/material';
-import { Visibility, VisibilityOff } from '@mui/icons-material';
+import { Visibility, VisibilityOff, ArrowBack } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -80,9 +80,27 @@ function LoginPage() {
       }}
     >
       <Box sx={{ width: '100%', maxWidth: 420 }}>
+        <Box sx={{ mb: 1.5 }}>
+          <Button
+            component={RouterLink}
+            to="/"
+            size="small"
+            startIcon={<ArrowBack fontSize="small" />}
+            sx={{ color: 'text.secondary' }}
+          >
+            Back to Home
+          </Button>
+        </Box>
         {/* Logo / Title */}
         <Box sx={{ textAlign: 'center', mb: 3 }}>
-          <Typography variant="h4" color="primary" fontWeight={700} gutterBottom>
+          <Typography
+            variant="h4"
+            color="primary"
+            fontWeight={700}
+            gutterBottom
+            sx={{ cursor: 'pointer' }}
+            onClick={() => navigate('/')}
+          >
             HireFlow
           </Typography>
           <Typography variant="body2" color="text.secondary">

@@ -1,8 +1,10 @@
 package com.p99softtraining.hiresense.dto.response;
 
+import com.p99softtraining.hiresense.dto.CustomFormField;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -20,4 +22,6 @@ public class PublicDriveResponse {
     private String postSummary;
     private String location;
     private String employmentType;
+    private List<CustomFormField> customFields;
+    private boolean alreadyApplied;
 }

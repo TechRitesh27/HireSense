@@ -2,6 +2,7 @@ package com.p99softtraining.hiresense.service.impl;
 
 import com.p99softtraining.hiresense.dto.request.AssignPackRequest;
 import com.p99softtraining.hiresense.dto.request.CreateSubscriptionPackRequest;
+import com.p99softtraining.hiresense.dto.request.VerifyTestPaymentRequest;
 import com.p99softtraining.hiresense.dto.response.CompanyBillingDashboardResponse;
 import com.p99softtraining.hiresense.dto.response.SubscriptionPackResponse;
 import com.p99softtraining.hiresense.dto.response.SuperAdminDashboardResponse;
@@ -89,6 +90,76 @@ public class BillingServiceImpl implements BillingService {
             throw new IllegalStateException("This subscription pack is currently inactive.");
         }
         return applyPackToCompany(company, pack, CreditTransactionType.PURCHASE);
+    }
+
+    @Override
+    @Transactional
+    public CompanyBillingDashboardResponse.InvoiceItem createTestCheckoutOrder(AssignPackRequest request) {
+        Company company = securityService.getCurrentUserCompany();
+        SubscriptionPack pack = packRepository.findById(request.getPackId())
+                .orElseThrow(() -> new ResourceNotFoundException("Subscription pack not found"));
+        if (!pack.isActive()) {
+            throw new IllegalStateException("This subscription pack is currently inactive.");
+        }
+
+        Invoice invoice = new Invoice();
+        invoice.setInvoiceNumber(generateInvoiceNumber());
+        invoice.setCompany(company);
+        invoice.setSubscriptionPack(pack);
+        invoice.setPackName(pack.getName());
+        invoice.setCreditsAdded(pack.getCredits());
+        invoice.setAmountInr(pack.getPriceInr());
+        invoice.setStatus(InvoiceStatus.PENDING);
+        invoice.setIssuedAt(LocalDateTime.now());
+        invoice.setPaymentGateway("TEST_GATEWAY");
+        invoice.setPaymentOrderId("order_test_" + UUID.randomUUID().toString().substring(0, 12));
+
+        return mapInvoice(invoiceRepository.save(invoice));
+    }
+
+    @Override
+    @Transactional
+    public CompanyBillingDashboardResponse.InvoiceItem verifyTestCheckoutPayment(VerifyTestPaymentRequest request) {
+        Company company = securityService.getCurrentUserCompany();
+        Invoice invoice = invoiceRepository.findById(request.getInvoiceId())
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+        if (!invoice.getCompany().getId().equals(company.getId())) {
+            throw new ResourceNotFoundException("Invoice not found");
+        }
+        if (invoice.getStatus() == InvoiceStatus.PAID) {
+            return mapInvoice(invoice);
+        }
+        if (invoice.getStatus() != InvoiceStatus.PENDING) {
+            throw new IllegalStateException("Invoice is no longer pending payment.");
+        }
+
+        invoice.setPaymentMethod(request.getPaymentMethod());
+        if (!request.isSimulateSuccess()) {
+            invoice.setStatus(InvoiceStatus.VOID);
+            invoiceRepository.save(invoice);
+            throw new IllegalStateException("Test payment declined by simulated bank gateway. Invoice marked VOID.");
+        }
+
+        invoice.setStatus(InvoiceStatus.PAID);
+        invoice.setPaymentId("pay_test_" + UUID.randomUUID().toString().substring(0, 12));
+        Invoice savedInvoice = invoiceRepository.save(invoice);
+
+        int current = company.getCreditBalance() != null ? company.getCreditBalance() : 0;
+        int nextBalance = current + savedInvoice.getCreditsAdded();
+        company.setCreditBalance(nextBalance);
+        companyRepository.save(company);
+
+        CreditTransaction tx = new CreditTransaction();
+        tx.setCompany(company);
+        tx.setType(CreditTransactionType.PURCHASE);
+        tx.setCreditsDelta(savedInvoice.getCreditsAdded());
+        tx.setBalanceAfter(nextBalance);
+        tx.setDescription("Test Payment (" + request.getPaymentMethod() + ") for " + savedInvoice.getPackName()
+                + " [Order: " + savedInvoice.getPaymentOrderId() + "]");
+        transactionRepository.save(tx);
+
+        return mapInvoice(savedInvoice);
     }
 
     @Override
@@ -298,6 +369,10 @@ public class BillingServiceImpl implements BillingService {
                 .amountInr(i.getAmountInr())
                 .status(i.getStatus())
                 .issuedAt(i.getIssuedAt())
+                .paymentGateway(i.getPaymentGateway())
+                .paymentOrderId(i.getPaymentOrderId())
+                .paymentId(i.getPaymentId())
+                .paymentMethod(i.getPaymentMethod())
                 .build();
     }
 

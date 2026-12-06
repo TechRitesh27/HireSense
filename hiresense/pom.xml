@@ -164,6 +164,13 @@
 			<version>3.0.3</version>
 		</dependency>
 
+		<!-- AWS SDK v2 S3 — optional cloud resume storage (enabled when STORAGE_TYPE=s3) -->
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>s3</artifactId>
+			<version>2.29.51</version>
+		</dependency>
+
 		<!-- jqwik — property-based testing -->
 		<dependency>
 			<groupId>net.jqwik</groupId>

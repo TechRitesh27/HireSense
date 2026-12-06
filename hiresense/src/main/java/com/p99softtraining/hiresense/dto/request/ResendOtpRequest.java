@@ -12,4 +12,6 @@ public class ResendOtpRequest {
     @Email(message = "Valid email is required")
     @NotBlank(message = "Email is required")
     private String email;
+
+    private String driveSlug;
 }

@@ -224,6 +224,7 @@ function AdminCandidatesPage() {
                 <TableCell><b>Email</b></TableCell>
                 <TableCell><b>College</b></TableCell>
                 <TableCell><b>Branch</b></TableCell>
+                <TableCell><b>ATS Score</b></TableCell>
                 <TableCell><b>Status</b></TableCell>
                 <TableCell align="center"><b>Actions</b></TableCell>
               </TableRow>
@@ -231,7 +232,7 @@ function AdminCandidatesPage() {
             <TableBody>
               {candidates.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                  <TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                     No candidates yet
                   </TableCell>
                 </TableRow>
@@ -242,6 +243,19 @@ function AdminCandidatesPage() {
                     <TableCell>{c.email}</TableCell>
                     <TableCell>{c.collegeName}</TableCell>
                     <TableCell>{c.branch}</TableCell>
+                    <TableCell>
+                      {c.jdMatchScore != null ? (
+                        <Chip
+                          label={`${c.jdMatchScore}%`}
+                          color={c.jdMatchScore >= 70 ? 'success' : c.jdMatchScore >= 40 ? 'warning' : 'error'}
+                          size="small"
+                        />
+                      ) : c.resumeUrl ? (
+                        <Chip label="Analyzing..." size="small" variant="outlined" />
+                      ) : (
+                        <Typography variant="caption" color="text.secondary">—</Typography>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                         <Chip label={c.status} color={STATUS_COLORS[c.status] || 'default'} size="small" />

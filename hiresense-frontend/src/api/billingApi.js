@@ -15,6 +15,12 @@ export const assignPackToCompany = (companyId, packId) =>
 export const subscribeCurrentCompany = (packId) =>
   axiosInstance.post('/billing/subscribe', { packId });
 
+export const createTestCheckoutOrder = (packId) =>
+  axiosInstance.post('/billing/checkout/create-order', { packId });
+
+export const verifyTestCheckoutPayment = (payload) =>
+  axiosInstance.post('/billing/checkout/verify', payload);
+
 export const getCompanyBillingDashboard = () =>
   axiosInstance.get('/billing/company/dashboard');
 

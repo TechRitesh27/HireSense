@@ -19,8 +19,16 @@ import {
   MenuItem,
   Tabs,
   Tab,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  RadioGroup,
+  FormControlLabel,
+  Radio,
+  Stack,
 } from '@mui/material';
-import { ReceiptLong, AccountBalanceWallet, Bolt } from '@mui/icons-material';
+import { ReceiptLong, AccountBalanceWallet, Bolt, LockOutlined } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
 import {
   PageHeader,
@@ -32,7 +40,8 @@ import {
 import {
   getCompanyBillingDashboard,
   getSubscriptionPacks,
-  subscribeCurrentCompany,
+  createTestCheckoutOrder,
+  verifyTestCheckoutPayment,
 } from '../../api/billingApi';
 import { tokens } from '../../theme/theme';
 
@@ -69,6 +78,11 @@ function AdminBillingDashboardPage() {
   const [txTypeFilter, setTxTypeFilter] = useState('ALL');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('ALL');
 
+  // Test-mode Payment Gateway Checkout modal state
+  const [checkoutOrder, setCheckoutOrder] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState('TEST_CARD');
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+
   const loadData = async () => {
     try {
       setLoading(true);
@@ -94,15 +108,36 @@ function AdminBillingDashboardPage() {
     setError('');
     setSuccess('');
     try {
-      const res = await subscribeCurrentCompany(pack.id);
-      setSuccess(
-        `Purchased ${pack.name} (+${pack.credits} credits). Invoice ${res.data.invoiceNumber} generated.`
-      );
-      await loadData();
+      const res = await createTestCheckoutOrder(pack.id);
+      setCheckoutOrder(res.data);
     } catch (err) {
-      setError(err.response?.data || 'Subscription purchase failed.');
+      setError(err.response?.data || 'Failed to initiate test checkout order.');
     } finally {
       setPurchasingId(null);
+    }
+  };
+
+  const handleCompleteTestPayment = async (simulateSuccess) => {
+    if (!checkoutOrder) return;
+    setVerifyingPayment(true);
+    setError('');
+    try {
+      const res = await verifyTestCheckoutPayment({
+        invoiceId: checkoutOrder.id,
+        paymentMethod,
+        simulateSuccess,
+      });
+      setSuccess(
+        `Payment verified (${res.data.paymentId})! +${res.data.creditsAdded} credits added. Invoice ${res.data.invoiceNumber} marked PAID.`
+      );
+      setCheckoutOrder(null);
+      await loadData();
+    } catch (err) {
+      setCheckoutOrder(null);
+      setError(err.response?.data || 'Test payment failed.');
+      await loadData();
+    } finally {
+      setVerifyingPayment(false);
     }
   };
 
@@ -392,6 +427,62 @@ function AdminBillingDashboardPage() {
           </Card>
         </Box>
       )}
+
+      {/* Test-Mode Payment Gateway Checkout Modal */}
+      <Dialog open={Boolean(checkoutOrder)} onClose={() => !verifyingPayment && setCheckoutOrder(null)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <LockOutlined fontSize="small" />
+          Test-Mode Payment Checkout
+        </DialogTitle>
+        <DialogContent>
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Simulated payment gateway (no real money charged). Order: <b>{checkoutOrder?.paymentOrderId}</b>
+          </Alert>
+          <Stack spacing={1.5} sx={{ mb: 2 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+              <Typography variant="body2" color="text.secondary">Pack</Typography>
+              <Typography variant="body2" fontWeight={600}>{checkoutOrder?.packName} (+{checkoutOrder?.creditsAdded} credits)</Typography>
+            </Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+              <Typography variant="body2" color="text.secondary">Invoice #</Typography>
+              <Typography variant="body2" fontWeight={600}>{checkoutOrder?.invoiceNumber}</Typography>
+            </Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+              <Typography variant="body2" color="text.secondary">Amount Payable</Typography>
+              <Typography variant="subtitle1" fontWeight={700}>
+                ₹{checkoutOrder?.amountInr?.toLocaleString('en-IN')}
+              </Typography>
+            </Box>
+          </Stack>
+
+          <Typography variant="caption" fontWeight={600} color="text.secondary">
+            SELECT TEST PAYMENT METHOD
+          </Typography>
+          <RadioGroup value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} sx={{ mt: 0.5 }}>
+            <FormControlLabel value="TEST_CARD" control={<Radio size="small" />} label="Test Card (4242 •••• •••• 4242)" />
+            <FormControlLabel value="TEST_UPI" control={<Radio size="small" />} label="Test UPI (success@razorpay)" />
+            <FormControlLabel value="TEST_NETBANKING" control={<Radio size="small" />} label="Test NetBanking (HDFC / ICICI)" />
+          </RadioGroup>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, justifyContent: 'space-between' }}>
+          <Button
+            variant="outlined"
+            color="error"
+            size="small"
+            disabled={verifyingPayment}
+            onClick={() => handleCompleteTestPayment(false)}
+          >
+            Simulate Failure
+          </Button>
+          <Button
+            variant="contained"
+            disabled={verifyingPayment}
+            onClick={() => handleCompleteTestPayment(true)}
+          >
+            {verifyingPayment ? 'Processing...' : 'Pay & Activate Credits'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </AdminLayout>
   );
 }

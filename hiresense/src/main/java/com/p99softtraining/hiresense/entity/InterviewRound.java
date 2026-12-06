@@ -1,9 +1,12 @@
 package com.p99softtraining.hiresense.entity;
 
+import com.p99softtraining.hiresense.enums.DeliveryMode;
 import com.p99softtraining.hiresense.enums.RoundType;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
@@ -35,4 +38,32 @@ public class InterviewRound extends BaseEntity {
 
     @Column(name = "cutoff_score")
     private Double cutoffScore = 0.0;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_mode", nullable = false, length = 20)
+    private DeliveryMode deliveryMode = DeliveryMode.ONLINE;
+
+    @Column(name = "requires_interviewer", nullable = false)
+    private boolean requiresInterviewer = true;
+
+    @Column(name = "requires_question_screen", nullable = false)
+    private boolean requiresQuestionScreen = false;
+
+    @Column(name = "requires_coding_screen", nullable = false)
+    private boolean requiresCodingScreen = false;
+
+    @Column(name = "is_group_round", nullable = false)
+    private boolean isGroupRound = false;
+
+    @Column(name = "meeting_link", length = 500)
+    private String meetingLink;
+
+    @Column(name = "venue_address", length = 500)
+    private String venueAddress;
+
+    @Column(name = "scheduled_at")
+    private LocalDateTime scheduledAt;
+
+    @Column(name = "instructions", columnDefinition = "TEXT")
+    private String instructions;
 }

@@ -20,8 +20,10 @@ import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.ResumeTextExtractor;
 import com.p99softtraining.hiresense.service.SecurityService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService {
@@ -48,6 +51,34 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
     public CandidateProfileResponse parseResume(UUID candidateId) {
         Company company = securityService.getCurrentUserCompany();
         Candidate candidate = resolveCompanyCandidate(candidateId, company.getId());
+        return parseCandidateInternal(candidate);
+    }
+
+    @Override
+    @Async
+    @Transactional
+    @CacheEvict(value = CacheConfig.CANDIDATE_PROFILE, key = "#candidateId")
+    public void parseResumeAsync(UUID candidateId) {
+        parseResumeInternal(candidateId);
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = CacheConfig.CANDIDATE_PROFILE, key = "#candidateId")
+    public void parseResumeInternal(UUID candidateId) {
+        try {
+            Candidate candidate = candidateRepository.findById(candidateId).orElse(null);
+            if (candidate == null || candidate.getResumeUrl() == null || candidate.getResumeUrl().isBlank()) {
+                return;
+            }
+            parseCandidateInternal(candidate);
+        } catch (Exception ex) {
+            log.warn("Background resume parsing failed for candidate {}: {}", candidateId, ex.getMessage());
+        }
+    }
+
+    private CandidateProfileResponse parseCandidateInternal(Candidate candidate) {
+        UUID candidateId = candidate.getId();
 
         // Step 1: Validate resume URL
         String resumeUrl = candidate.getResumeUrl();
@@ -152,6 +183,7 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
                 CandidateProfile failed = new CandidateProfile();
                 failed.setCandidate(candidate);
                 failed.setStatus(ProfileStatus.FAILED);
+                failed.setParsedAt(LocalDateTime.now());
                 failed.setProjects(List.of());
                 profileRepository.save(failed);
             } catch (Exception saveEx) {

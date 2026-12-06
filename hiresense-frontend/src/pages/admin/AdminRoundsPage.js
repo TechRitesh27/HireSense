@@ -3,13 +3,13 @@ import {
   Box, Typography, Button, Card, CardContent, Chip, Stack,
   Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, CircularProgress, Alert, Breadcrumbs,
-  Link, Divider,
+  Link, Divider, FormControlLabel, Checkbox, Grid,
 } from '@mui/material';
-import { Add, MeetingRoom } from '@mui/icons-material';
+import { Add, MeetingRoom, Email, Videocam, LocationOn } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { getRounds, createRound, recordBulkRoundScores } from '../../api/roundApi';
+import { getRounds, createRound, recordBulkRoundScores, inviteCandidatesToRound } from '../../api/roundApi';
 import { getCandidates } from '../../api/candidateApi';
 import { saveRoundAssessment, getRoundAssessment } from '../../api/candidatePortalApi';
 
@@ -17,11 +17,21 @@ const ROUND_TYPE_COLORS = {
   TECHNICAL: 'primary',
   HR: 'secondary',
   ASSESSMENT: 'info',
+  CODING: 'success',
   GD: 'warning',
   CUSTOM: 'default',
 };
 
-const ROUND_TYPES = ['TECHNICAL', 'HR', 'ASSESSMENT', 'GD', 'CUSTOM'];
+const ROUND_TYPES = ['TECHNICAL', 'HR', 'ASSESSMENT', 'CODING', 'GD', 'CUSTOM'];
+
+const DEFAULT_CAPABILITIES = {
+  TECHNICAL: { requiresInterviewer: true, requiresQuestionScreen: true, requiresCodingScreen: false, isGroupRound: false },
+  HR: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: false },
+  ASSESSMENT: { requiresInterviewer: false, requiresQuestionScreen: true, requiresCodingScreen: false, isGroupRound: false },
+  CODING: { requiresInterviewer: false, requiresQuestionScreen: false, requiresCodingScreen: true, isGroupRound: false },
+  GD: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: true },
+  CUSTOM: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: false },
+};
 
 function AdminRoundsPage() {
   const { hiringDriveId } = useParams();
@@ -47,10 +57,31 @@ function AdminRoundsPage() {
   ]);
   const [codingPrompt, setCodingPrompt] = useState('');
   const [savingTest, setSavingTest] = useState(false);
+  const [invitingRoundId, setInvitingRoundId] = useState(null);
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
-    defaultValues: { roundType: 'TECHNICAL' },
+    defaultValues: {
+      roundType: 'TECHNICAL',
+      deliveryMode: 'ONLINE',
+      ...DEFAULT_CAPABILITIES.TECHNICAL,
+      meetingLink: '',
+      venueAddress: '',
+      scheduledAt: '',
+      instructions: '',
+    },
   });
+
+  const watchedRoundType = watch('roundType');
+  const watchedDeliveryMode = watch('deliveryMode');
+
+  const handleRoundTypeChange = (newType) => {
+    setValue('roundType', newType);
+    const defaults = DEFAULT_CAPABILITIES[newType] || DEFAULT_CAPABILITIES.CUSTOM;
+    setValue('requiresInterviewer', defaults.requiresInterviewer);
+    setValue('requiresQuestionScreen', defaults.requiresQuestionScreen);
+    setValue('requiresCodingScreen', defaults.requiresCodingScreen);
+    setValue('isGroupRound', defaults.isGroupRound);
+  };
 
   const fetchRounds = async () => {
     try {
@@ -67,20 +98,48 @@ function AdminRoundsPage() {
   useEffect(() => { fetchRounds(); }, [hiringDriveId]);
 
   const handleCreate = async (data) => {
+    if (data.deliveryMode === 'OFFLINE' && !data.venueAddress?.trim()) {
+      setError('Venue address is required for offline rounds.');
+      return;
+    }
     setSubmitting(true);
+    setError('');
     try {
       await createRound(hiringDriveId, {
         ...data,
         roundOrder: data.roundOrder ? parseInt(data.roundOrder, 10) : rounds.length + 1,
         cutoffScore: data.cutoffScore ? parseFloat(data.cutoffScore) : 0,
+        scheduledAt: data.scheduledAt ? data.scheduledAt : null,
       });
-      reset({ roundType: 'TECHNICAL' });
+      reset({
+        roundType: 'TECHNICAL',
+        deliveryMode: 'ONLINE',
+        ...DEFAULT_CAPABILITIES.TECHNICAL,
+        meetingLink: '',
+        venueAddress: '',
+        scheduledAt: '',
+        instructions: '',
+      });
       setCreateOpen(false);
       fetchRounds();
     } catch (err) {
       setError(err.response?.data || 'Failed to create round.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleInviteCandidates = async (round) => {
+    setInvitingRoundId(round.id);
+    setError('');
+    setScoreSuccess('');
+    try {
+      const res = await inviteCandidatesToRound(hiringDriveId, round.id);
+      setScoreSuccess(`Queued ${res.data?.invitedCount ?? 0} invitation email(s) for "${round.name}".`);
+    } catch (err) {
+      setError(err.response?.data || 'Failed to send round invitations.');
+    } finally {
+      setInvitingRoundId(null);
     }
   };
 
@@ -182,44 +241,83 @@ function AdminRoundsPage() {
           </Typography>
         </Box>
       ) : (
-        <Stack spacing={2} sx={{ maxWidth: 600 }}>
+        <Stack spacing={2} sx={{ maxWidth: 820 }}>
           {rounds.map((round, index) => (
             <Card key={round.id} variant="outlined">
-              <CardContent sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Box
-                    sx={{
-                      width: 36, height: 36, borderRadius: '50%',
-                      bgcolor: 'primary.light', color: 'white',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontWeight: 700, fontSize: 14,
-                    }}
-                  >
-                    {index + 1}
+              <CardContent sx={{ py: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
+                    <Box
+                      sx={{
+                        width: 36, height: 36, borderRadius: '50%',
+                        bgcolor: 'primary.light', color: 'white',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontWeight: 700, fontSize: 14, flexShrink: 0, mt: 0.25,
+                      }}
+                    >
+                      {index + 1}
+                    </Box>
+                    <Box>
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Typography fontWeight={600}>{round.name}</Typography>
+                        <Chip
+                          label={round.roundType}
+                          color={ROUND_TYPE_COLORS[round.roundType] || 'default'}
+                          size="small"
+                        />
+                        <Chip
+                          icon={round.deliveryMode === 'OFFLINE' ? <LocationOn fontSize="small" /> : <Videocam fontSize="small" />}
+                          label={round.deliveryMode || 'ONLINE'}
+                          size="small"
+                          variant="outlined"
+                          color={round.deliveryMode === 'OFFLINE' ? 'warning' : 'info'}
+                        />
+                        {round.isGroupRound && (
+                          <Chip label="Group Round" size="small" variant="outlined" color="secondary" />
+                        )}
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                        Order #{round.roundOrder || index + 1} · Cutoff: {round.cutoffScore ?? 0}%
+                        {round.scheduledAt ? ` · Scheduled: ${String(round.scheduledAt).replace('T', ' ').slice(0, 16)}` : ''}
+                      </Typography>
+                      <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
+                        {round.requiresInterviewer && <Chip label="Interviewer Required" size="small" variant="outlined" />}
+                        {round.requiresQuestionScreen && <Chip label="Question Screen" size="small" variant="outlined" />}
+                        {round.requiresCodingScreen && <Chip label="Coding Screen" size="small" variant="outlined" />}
+                      </Stack>
+                      {round.deliveryMode === 'OFFLINE' && round.venueAddress && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                          Venue: <b>{round.venueAddress}</b>
+                        </Typography>
+                      )}
+                      {round.deliveryMode !== 'OFFLINE' && round.meetingLink && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                          Call Link: <Link href={round.meetingLink} target="_blank" rel="noopener noreferrer">{round.meetingLink}</Link>
+                        </Typography>
+                      )}
+                    </Box>
                   </Box>
-                  <Box>
-                    <Typography fontWeight={600}>{round.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Order #{round.roundOrder || index + 1} · Cutoff: {round.cutoffScore ?? 0}%
-                    </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<Email fontSize="small" />}
+                      disabled={invitingRoundId === round.id}
+                      onClick={() => handleInviteCandidates(round)}
+                    >
+                      {invitingRoundId === round.id ? 'Inviting...' : 'Send Invites'}
+                    </Button>
+                    {(round.roundType === 'ASSESSMENT' || round.roundType === 'CODING' || round.roundType === 'GD' || round.roundType === 'CUSTOM') && (
+                      <Button size="small" variant="outlined" onClick={() => openBulkScoreDialog(round)}>
+                        Record Scores
+                      </Button>
+                    )}
+                    {(round.roundType === 'ASSESSMENT' || round.roundType === 'CODING' || round.requiresCodingScreen) && (
+                      <Button size="small" variant="contained" onClick={() => openTestBuilder(round)}>
+                        MCQ &amp; Code Test
+                      </Button>
+                    )}
                   </Box>
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  {(round.roundType === 'ASSESSMENT' || round.roundType === 'GD') && (
-                    <Button size="small" variant="outlined" onClick={() => openBulkScoreDialog(round)}>
-                      Record Scores
-                    </Button>
-                  )}
-                  {round.roundType === 'ASSESSMENT' && (
-                    <Button size="small" variant="contained" onClick={() => openTestBuilder(round)}>
-                      MCQ &amp; Code Test
-                    </Button>
-                  )}
-                  <Chip
-                    label={round.roundType}
-                    color={ROUND_TYPE_COLORS[round.roundType] || 'default'}
-                    size="small"
-                  />
                 </Box>
               </CardContent>
             </Card>
@@ -228,47 +326,160 @@ function AdminRoundsPage() {
       )}
 
       {/* Create Round Dialog */}
-      <Dialog open={createOpen} onClose={() => { setCreateOpen(false); reset({ roundType: 'TECHNICAL' }); }} maxWidth="xs" fullWidth>
-        <DialogTitle>Add Interview Round</DialogTitle>
+      <Dialog open={createOpen} onClose={() => { setCreateOpen(false); reset({ roundType: 'TECHNICAL', deliveryMode: 'ONLINE', ...DEFAULT_CAPABILITIES.TECHNICAL }); }} maxWidth="sm" fullWidth>
+        <DialogTitle>Add Interview / Conduction Round</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
               label="Round Name"
               fullWidth
-              placeholder="e.g. Technical Round 1"
+              placeholder="e.g. Coding Round 1, Group Discussion, HR"
               {...register('name', { required: 'Round name is required' })}
               error={Boolean(errors.name)}
               helperText={errors.name?.message}
             />
+            <Grid container spacing={2}>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  select
+                  label="Round Type"
+                  fullWidth
+                  value={watchedRoundType}
+                  onChange={(e) => handleRoundTypeChange(e.target.value)}
+                >
+                  {ROUND_TYPES.map((t) => (
+                    <MenuItem key={t} value={t}>{t}</MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  select
+                  label="Delivery Mode"
+                  fullWidth
+                  value={watchedDeliveryMode}
+                  onChange={(e) => setValue('deliveryMode', e.target.value)}
+                >
+                  <MenuItem value="ONLINE">ONLINE (Remote / Portal)</MenuItem>
+                  <MenuItem value="OFFLINE">OFFLINE (In-Person Venue)</MenuItem>
+                </TextField>
+              </Grid>
+            </Grid>
+
+            <Grid container spacing={2}>
+              <Grid item xs={6}>
+                <TextField
+                  label="Round Order"
+                  type="number"
+                  fullWidth
+                  defaultValue={rounds.length + 1}
+                  {...register('roundOrder')}
+                />
+              </Grid>
+              <Grid item xs={6}>
+                <TextField
+                  label="Cutoff Score (%)"
+                  type="number"
+                  fullWidth
+                  defaultValue={0}
+                  {...register('cutoffScore')}
+                />
+              </Grid>
+            </Grid>
+
+            <Box sx={{ p: 1.5, borderRadius: 1.5, border: '1px solid #e4e4e7' }}>
+              <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                ROUND CAPABILITIES &amp; CONSTRAINTS
+              </Typography>
+              <Grid container>
+                <Grid item xs={12} sm={6}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={Boolean(watch('requiresInterviewer'))}
+                        onChange={(e) => setValue('requiresInterviewer', e.target.checked)}
+                      />
+                    }
+                    label={<Typography variant="body2">Requires Interviewer</Typography>}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={Boolean(watch('requiresQuestionScreen'))}
+                        onChange={(e) => setValue('requiresQuestionScreen', e.target.checked)}
+                      />
+                    }
+                    label={<Typography variant="body2">Question Screen</Typography>}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={Boolean(watch('requiresCodingScreen'))}
+                        onChange={(e) => setValue('requiresCodingScreen', e.target.checked)}
+                      />
+                    }
+                    label={<Typography variant="body2">Coding Screen</Typography>}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={Boolean(watch('isGroupRound'))}
+                        onChange={(e) => setValue('isGroupRound', e.target.checked)}
+                      />
+                    }
+                    label={<Typography variant="body2">Group Round (GD / Panel)</Typography>}
+                  />
+                </Grid>
+              </Grid>
+            </Box>
+
+            {watchedDeliveryMode === 'OFFLINE' ? (
+              <TextField
+                label="Venue Address (Required for Offline)"
+                fullWidth
+                required
+                placeholder="e.g. HireFlow Tech Park, 3rd Floor, Room 302, Pune"
+                {...register('venueAddress')}
+              />
+            ) : (
+              <TextField
+                label={watch('isGroupRound') ? 'Group Call / GD Room Link (Optional)' : 'Meeting / Video Call Link (Optional)'}
+                fullWidth
+                placeholder="https://meet.google.com/... or https://zoom.us/..."
+                {...register('meetingLink')}
+              />
+            )}
+
             <TextField
-              select
-              label="Round Type"
+              label="Scheduled Date & Time (Optional)"
+              type="datetime-local"
               fullWidth
-              value={watch('roundType')}
-              onChange={(e) => setValue('roundType', e.target.value)}
-            >
-              {ROUND_TYPES.map((t) => (
-                <MenuItem key={t} value={t}>{t}</MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              label="Round Order"
-              type="number"
-              fullWidth
-              defaultValue={rounds.length + 1}
-              {...register('roundOrder')}
+              InputLabelProps={{ shrink: true }}
+              {...register('scheduledAt')}
             />
+
             <TextField
-              label="Cutoff Score (%)"
-              type="number"
+              label="Candidate Instructions (Optional)"
               fullWidth
-              defaultValue={0}
-              {...register('cutoffScore')}
+              multiline
+              rows={2}
+              placeholder="e.g. Bring a photo ID / Join 10 minutes before start / Keep camera on"
+              {...register('instructions')}
             />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => { setCreateOpen(false); reset({ roundType: 'TECHNICAL' }); }}>Cancel</Button>
+          <Button onClick={() => { setCreateOpen(false); reset({ roundType: 'TECHNICAL', deliveryMode: 'ONLINE', ...DEFAULT_CAPABILITIES.TECHNICAL }); }}>Cancel</Button>
           <Button variant="contained" onClick={handleSubmit(handleCreate)} disabled={submitting}>
             {submitting ? <CircularProgress size={18} /> : 'Create'}
           </Button>
