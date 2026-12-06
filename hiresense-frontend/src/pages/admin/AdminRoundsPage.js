@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Button, Card, CardContent, Chip, Stack,
   Dialog, DialogTitle, DialogContent, DialogActions,
@@ -83,7 +83,7 @@ function AdminRoundsPage() {
     setValue('isGroupRound', defaults.isGroupRound);
   };
 
-  const fetchRounds = async () => {
+  const fetchRounds = useCallback(async () => {
     try {
       setLoading(true);
       const res = await getRounds(hiringDriveId);
@@ -93,9 +93,9 @@ function AdminRoundsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [hiringDriveId]);
 
-  useEffect(() => { fetchRounds(); }, [hiringDriveId]);
+  useEffect(() => { fetchRounds(); }, [fetchRounds]);
 
   const handleCreate = async (data) => {
     if (data.deliveryMode === 'OFFLINE' && !data.venueAddress?.trim()) {

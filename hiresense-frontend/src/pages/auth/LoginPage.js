@@ -10,7 +10,6 @@ import {
   CircularProgress,
   InputAdornment,
   IconButton,
-  Divider,
 } from '@mui/material';
 import { Visibility, VisibilityOff, ArrowBack } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
@@ -31,11 +30,6 @@ function LoginPage() {
     handleSubmit,
     formState: { errors },
   } = useForm();
-
-  const googleLoginUrl = (() => {
-    const baseUrl = process.env.REACT_APP_API_BASE_URL || 'http://localhost:8080/api/v1';
-    return baseUrl.replace(/\/api\/v1\/?$/, '') + '/oauth2/authorization/google';
-  })();
 
   const onSubmit = async (data) => {
     setLoading(true);

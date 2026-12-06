@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 
 function UnauthorizedPage() {
   const navigate = useNavigate();
-  const { role, isAuthenticated } = useAuth();
+  const { role } = useAuth();
 
   // Resolve role from context or localStorage
   const effectiveRole = role || (() => {

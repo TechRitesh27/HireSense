@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Button, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Paper, Chip, Dialog,
@@ -62,7 +62,7 @@ function AdminCandidatesPage() {
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm();
 
-  const fetchCandidates = async () => {
+  const fetchCandidates = useCallback(async () => {
     try {
       setLoading(true);
       const res = await getCandidates(hiringDriveId);
@@ -72,9 +72,9 @@ function AdminCandidatesPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [hiringDriveId]);
 
-  useEffect(() => { fetchCandidates(); }, [hiringDriveId]);
+  useEffect(() => { fetchCandidates(); }, [fetchCandidates]);
 
   // Load interviewers when assign dialog opens
   const openAssignDialog = async (candidate) => {

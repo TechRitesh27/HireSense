@@ -4,11 +4,11 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, Stack, CircularProgress, Alert, Grid,
   Chip, Divider, Collapse, List, ListItem, ListItemText,
-  ListItemAvatar, Avatar, IconButton, Tooltip,
+  ListItemAvatar, Avatar,
 } from '@mui/material';
 import {
   Add, Business, PersonAdd, ExpandMore, ExpandLess,
-  AdminPanelSettings, Email,
+  AdminPanelSettings,
 } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import SuperAdminLayout from '../../components/SuperAdminLayout';

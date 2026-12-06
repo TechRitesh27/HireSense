@@ -2,19 +2,6 @@ import React, { createContext, useContext, useState, useCallback } from 'react';
 
 const AuthContext = createContext(null);
 
-/**
- * Decodes JWT payload without a library.
- * Returns the payload object or null if invalid.
- */
-function decodeToken(token) {
-  try {
-    const payload = token.split('.')[1];
-    return JSON.parse(atob(payload));
-  } catch {
-    return null;
-  }
-}
-
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('hiresense_token'));
   const [user, setUser] = useState(() => {

@@ -3,10 +3,10 @@ import {
   Box, Typography, Button, Card, CardContent, CardActions,
   Chip, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Grid, CircularProgress, Alert, Stack,
-  IconButton, Tooltip, FormControlLabel, Checkbox, Divider,
+  IconButton, FormControlLabel, Checkbox, Divider,
 } from '@mui/material';
-import { Add, PeopleAlt, ArrowForward, Campaign, DeleteOutline } from '@mui/icons-material';
-import { useForm, Controller } from 'react-hook-form';
+import { Add, ArrowForward, Campaign, DeleteOutline } from '@mui/icons-material';
+import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateHiringDrivePost } from '../../api/hiringDriveApi';
@@ -46,7 +46,7 @@ function AdminHiringDrivesPage() {
   const [savingPost, setSavingPost] = useState(false);
   const [success, setSuccess] = useState('');
 
-  const { register, handleSubmit, reset, control, formState: { errors } } = useForm();
+  const { register, handleSubmit, reset, formState: { errors } } = useForm();
 
   const fetchDrives = async () => {
     try {

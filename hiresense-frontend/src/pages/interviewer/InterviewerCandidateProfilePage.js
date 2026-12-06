@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, CardHeader, Chip, Stack,
-  Divider, CircularProgress, Alert, Grid, Button, Breadcrumbs,
+  Divider, CircularProgress, Alert, Grid, Button,
 } from '@mui/material';
-import { ArrowBack, PersonSearch } from '@mui/icons-material';
+import { ArrowBack } from '@mui/icons-material';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
 import { getCandidateProfile } from '../../api/resumeApi';

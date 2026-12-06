@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, CardHeader,
   Chip, Stack, Divider, CircularProgress, Alert, LinearProgress,
@@ -27,7 +27,7 @@ function AdminCandidateDetailPage() {
   const [profileLoading, setProfileLoading] = useState(false);
 
   // Load automatically parsed profile
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     try {
       setProfileLoading(true);
       const res = await getCandidateProfile(candidateId);
@@ -37,11 +37,11 @@ function AdminCandidateDetailPage() {
     } finally {
       setProfileLoading(false);
     }
-  };
+  }, [candidateId]);
 
   useEffect(() => {
     fetchProfile();
-  }, [candidateId]);
+  }, [fetchProfile]);
 
   return (
     <AdminLayout>
