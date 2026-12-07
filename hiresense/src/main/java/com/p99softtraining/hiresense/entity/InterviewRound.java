@@ -55,6 +55,9 @@ public class InterviewRound extends BaseEntity {
     @Column(name = "is_group_round", nullable = false)
     private boolean isGroupRound = false;
 
+    @Column(name = "is_elimination", nullable = false)
+    private boolean isElimination = true;
+
     @Column(name = "meeting_link", length = 500)
     private String meetingLink;
 

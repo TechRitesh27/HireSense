@@ -103,4 +103,37 @@ class CandidateExcelParserTest {
             }
         }
     }
+
+    @Test
+    void testParseSeparateFirstAndLastNameColumns() throws IOException {
+        try (Workbook workbook = new XSSFWorkbook()) {
+            Sheet sheet = workbook.createSheet();
+
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("First Name");
+            header.createCell(1).setCellValue("Last Name");
+            header.createCell(2).setCellValue("Email");
+            header.createCell(3).setCellValue("Phone");
+
+            Row row1 = sheet.createRow(1);
+            row1.createCell(0).setCellValue("Jane");
+            row1.createCell(1).setCellValue("Smith");
+            row1.createCell(2).setCellValue("jane.smith@example.com");
+            row1.createCell(3).setCellValue("9876543210");
+
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            workbook.write(bos);
+
+            try (ByteArrayInputStream bis = new ByteArrayInputStream(bos.toByteArray())) {
+                ParsedCandidateData data = parser.parse(bis);
+
+                assertEquals(1, data.getTotalRows());
+                assertTrue(data.getMissingColumns().isEmpty());
+                assertEquals(1, data.getRows().size());
+                assertEquals("Jane Smith", data.getRows().get(0).getRequest().getFullName());
+                assertEquals("jane.smith@example.com", data.getRows().get(0).getRequest().getEmail());
+                assertEquals("9876543210", data.getRows().get(0).getRequest().getPhone());
+            }
+        }
+    }
 }

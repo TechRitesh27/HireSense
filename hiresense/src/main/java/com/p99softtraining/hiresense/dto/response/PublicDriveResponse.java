@@ -22,6 +22,11 @@ public class PublicDriveResponse {
     private String postSummary;
     private String location;
     private String employmentType;
+    private String experienceRange;
+    private String salaryRange;
+    private String keyResponsibilities;
+    private String qualifications;
+    private String otherDetails;
     private List<CustomFormField> customFields;
     private boolean alreadyApplied;
 }

@@ -9,7 +9,6 @@ import {
   TableHead,
   TableRow,
   CircularProgress,
-  Alert,
   Breadcrumbs,
   Link,
   Avatar,
@@ -34,9 +33,10 @@ import {
 } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import { ToastBridge } from '../../context/ToastContext';
 import { PageHeader, StatusBadge, EmptyState } from '../../components/ui';
 import { getRankings, getOverallRankings } from '../../api/rankingApi';
-import { getRounds, shortlistCandidates } from '../../api/roundApi';
+import { getRounds, shortlistCandidates, autoShortlistCandidates } from '../../api/roundApi';
 import { updateCandidateDecision } from '../../api/candidateApi';
 import { getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 import { tokens } from '../../theme/theme';
@@ -75,6 +75,9 @@ function AdminRankingsPage() {
   // Round-by-round shortlisting state
   const [selectedForShortlist, setSelectedForShortlist] = useState([]);
   const [shortlisting, setShortlisting] = useState(false);
+  const [autoMinScore, setAutoMinScore] = useState('');
+  const [autoTopN, setAutoTopN] = useState('');
+  const [autoRejectRemaining, setAutoRejectRemaining] = useState(true);
 
   const loadOverall = useCallback(async () => {
     try {
@@ -185,6 +188,35 @@ function AdminRankingsPage() {
     }
   };
 
+  const handleAutoShortlist = async () => {
+    if (!selectedRound) return;
+    setShortlisting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const currentIdx = rounds.findIndex((r) => r.id === selectedRound);
+      const nextRound = currentIdx >= 0 && currentIdx + 1 < rounds.length ? rounds[currentIdx + 1] : null;
+      const res = await autoShortlistCandidates(hiringDriveId, selectedRound, {
+        minScore: autoMinScore !== '' ? Number(autoMinScore) : null,
+        topN: autoTopN !== '' ? Number(autoTopN) : null,
+        nextRoundId: nextRound ? nextRound.id : null,
+        sendEmail: true,
+        rejectRemaining: autoRejectRemaining,
+      });
+      setSuccess(
+        `Auto-shortlisted ${res.data?.shortlistedCount ?? 0} candidate(s)` +
+        (nextRound ? ` to ${nextRound.name}` : '') +
+        (autoRejectRemaining ? ' and rejected/emailed remaining.' : '.')
+      );
+      const rRes = await getRankings(hiringDriveId, selectedRound);
+      setRoundRankings(rRes.data);
+    } catch (err) {
+      setError(err.response?.data || 'Failed to auto-shortlist candidates.');
+    } finally {
+      setShortlisting(false);
+    }
+  };
+
   return (
     <AdminLayout>
       <Breadcrumbs sx={{ mb: 2 }}>
@@ -211,8 +243,12 @@ function AdminRankingsPage() {
         }
       />
 
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
-      {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
+      <ToastBridge
+        error={error}
+        success={success}
+        onClearError={() => setError('')}
+        onClearSuccess={() => setSuccess('')}
+      />
 
       <Box
         sx={{
@@ -378,6 +414,60 @@ function AdminRankingsPage() {
         />
       ) : (
         <Box>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1.5,
+              mb: 2,
+              p: 1.5,
+              borderRadius: 2,
+              bgcolor: tokens.bg,
+              border: `1px solid ${tokens.border}`,
+            }}
+          >
+            <Typography variant="body2" fontWeight={600} sx={{ mr: 1 }}>
+              Auto-Shortlist:
+            </Typography>
+            <TextField
+              label="Min Score (%)"
+              type="number"
+              size="small"
+              placeholder={String(rounds.find((r) => r.id === selectedRound)?.cutoffScore ?? 0)}
+              value={autoMinScore}
+              onChange={(e) => setAutoMinScore(e.target.value)}
+              sx={{ width: 130 }}
+            />
+            <TextField
+              label="Top N (optional)"
+              type="number"
+              size="small"
+              placeholder="e.g. 10"
+              value={autoTopN}
+              onChange={(e) => setAutoTopN(e.target.value)}
+              sx={{ width: 140 }}
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={autoRejectRemaining}
+                  onChange={(e) => setAutoRejectRemaining(e.target.checked)}
+                />
+              }
+              label={<Typography variant="caption">Eliminate &amp; email others</Typography>}
+            />
+            <Button
+              size="small"
+              variant="contained"
+              disabled={shortlisting}
+              onClick={handleAutoShortlist}
+            >
+              {shortlisting ? 'Processing...' : 'Run Auto-Shortlist'}
+            </Button>
+          </Box>
+
           {selectedForShortlist.length > 0 && (
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, p: 1.5, borderRadius: 2, bgcolor: tokens.muted, border: `1px solid ${tokens.border}` }}>
               <Typography variant="body2" fontWeight={600}>

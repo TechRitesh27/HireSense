@@ -156,4 +156,26 @@ public class EmailQueueService {
                 body
         );
     }
+
+    @Transactional
+    public void enqueuePasswordResetOtpEmail(User user) {
+        String subject = "HireFlow — Password Reset OTP";
+        String body = String.format(
+                "Hi %s,%n%n" +
+                "We received a request to reset your HireFlow account password.%n%n" +
+                "Your 6-digit password reset OTP is: %s%n%n" +
+                "This code expires in 15 minutes. If you did not request a password reset, you can safely ignore this email.%n%n" +
+                "Best regards,%nHireFlow Security Team",
+                user.getFullName(),
+                user.getOtpCode()
+        );
+
+        enqueue(
+                user.getCompany() != null ? user.getCompany().getId() : null,
+                user.getEmail(),
+                user.getFullName(),
+                subject,
+                body
+        );
+    }
 }

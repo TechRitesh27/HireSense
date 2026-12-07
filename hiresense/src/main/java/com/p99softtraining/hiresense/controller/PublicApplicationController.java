@@ -270,6 +270,11 @@ public class PublicApplicationController {
                 .postSummary(drive.getPostSummary())
                 .location(drive.getLocation())
                 .employmentType(drive.getEmploymentType())
+                .experienceRange(drive.getExperienceRange())
+                .salaryRange(drive.getSalaryRange())
+                .keyResponsibilities(drive.getKeyResponsibilities())
+                .qualifications(drive.getQualifications())
+                .otherDetails(drive.getOtherDetails())
                 .customFields(deserializeCustomFields(drive.getCustomFieldsJson()))
                 .build();
     }

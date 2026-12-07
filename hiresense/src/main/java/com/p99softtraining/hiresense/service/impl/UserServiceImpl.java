@@ -3,9 +3,11 @@ package com.p99softtraining.hiresense.service.impl;
 import com.p99softtraining.hiresense.config.CacheConfig;
 import com.p99softtraining.hiresense.dto.request.ActivateAccountRequest;
 import com.p99softtraining.hiresense.dto.request.CreateUserRequest;
+import com.p99softtraining.hiresense.dto.request.ForgotPasswordRequest;
 import com.p99softtraining.hiresense.dto.request.LoginRequest;
 import com.p99softtraining.hiresense.dto.request.RegisterRequest;
 import com.p99softtraining.hiresense.dto.request.ResendOtpRequest;
+import com.p99softtraining.hiresense.dto.request.ResetPasswordRequest;
 import com.p99softtraining.hiresense.dto.request.SelfRegisterCompanyRequest;
 import com.p99softtraining.hiresense.dto.request.SelfRegisterUserRequest;
 import com.p99softtraining.hiresense.dto.response.AuthResponse;
@@ -177,6 +179,64 @@ public class UserServiceImpl implements UserService {
         }
         User saved = userRepository.save(user);
         emailQueueService.enqueueOtpEmail(saved);
+    }
+
+    @Override
+    @Transactional
+    public void requestPasswordReset(ForgotPasswordRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("No account found for this email"));
+
+        if (user.getAccountStatus() == AccountStatus.DISABLED) {
+            throw new IllegalStateException("This account is disabled. Contact your administrator.");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (user.getOtpSentAt() != null) {
+            LocalDateTime allowedAt = user.getOtpSentAt().plusSeconds(OTP_RESEND_COOLDOWN_SECONDS);
+            if (allowedAt.isAfter(now)) {
+                long remaining = Math.max(1L, java.time.temporal.ChronoUnit.SECONDS.between(now, allowedAt));
+                throw new OtpCooldownException(
+                        "Please wait " + remaining + "s before requesting a new OTP.", remaining);
+            }
+        }
+
+        user.setOtpCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
+        user.setOtpExpiresAt(now.plusMinutes(15));
+        user.setOtpSentAt(now);
+        User saved = userRepository.save(user);
+        emailQueueService.enqueuePasswordResetOtpEmail(saved);
+    }
+
+    @Override
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("No account found for this email"));
+
+        if (user.getAccountStatus() == AccountStatus.DISABLED) {
+            throw new IllegalStateException("This account is disabled. Contact your administrator.");
+        }
+
+        if (user.getOtpCode() == null || !request.getOtpCode().trim().equals(user.getOtpCode())) {
+            throw new IllegalArgumentException("Invalid OTP code.");
+        }
+
+        if (user.getOtpExpiresAt() == null || user.getOtpExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new IllegalStateException("OTP has expired. Please request a new one.");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setEmailVerified(true);
+        if (user.getAccountStatus() == AccountStatus.PENDING_ACTIVATION) {
+            user.setAccountStatus(AccountStatus.ACTIVE);
+        }
+        user.setOtpCode(null);
+        user.setOtpExpiresAt(null);
+        user.setInviteToken(null);
+        userRepository.save(user);
     }
 
     @Override

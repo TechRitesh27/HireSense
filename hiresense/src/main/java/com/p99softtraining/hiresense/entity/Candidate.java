@@ -5,6 +5,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.UUID;
+
 @Getter
 @Setter
 @Entity
@@ -75,4 +77,14 @@ public class Candidate extends BaseEntity {
 
     @Column(length = 1000)
     private String decisionNotes;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "current_round_id")
+    private InterviewRound currentRound;
+
+    @Column(name = "eliminated_round_id")
+    private UUID eliminatedRoundId;
+
+    @Column(name = "eliminated_round_name", length = 255)
+    private String eliminatedRoundName;
 }

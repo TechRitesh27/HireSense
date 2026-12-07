@@ -18,6 +18,7 @@ import {
 import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
+import { ToastBridge } from '../../context/ToastContext';
 import { PageHeader, StatusBadge, EmptyState, EducationExperienceSection, ResumePreviewDialog } from '../../components/ui';
 import {
   getMyApplications,
@@ -189,8 +190,12 @@ function CandidatePortalPage() {
         subtitle="Track your applications, take assigned MCQ & coding tests, and manage your reusable profile & resume."
       />
 
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
-      {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
+      <ToastBridge
+        error={error}
+        success={success}
+        onClearError={() => setError('')}
+        onClearSuccess={() => setSuccess('')}
+      />
 
       <Tabs
         value={tab}
@@ -249,7 +254,10 @@ function CandidatePortalPage() {
                           HIRING ROUNDS &amp; CONDUCTION
                         </Typography>
                         <Stack spacing={1}>
-                          {app.rounds.map((r) => (
+                          {app.rounds.map((r) => {
+                            const linkedAssessment = (app.assessments || []).find((a) => a.roundId === r.roundId);
+                            const isAssessmentRound = r.roundType === 'ASSESSMENT' || r.roundType === 'CODING';
+                            return (
                             <Box
                               key={r.roundId}
                               sx={{
@@ -273,19 +281,46 @@ function CandidatePortalPage() {
                                   />
                                   {r.isGroupRound && <Chip label="Group" size="small" color="secondary" variant="outlined" />}
                                 </Stack>
-                                {r.deliveryMode !== 'OFFLINE' && r.meetingLink && (
-                                  <Button
-                                    size="small"
-                                    variant="contained"
-                                    component="a"
-                                    href={r.meetingLink}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    endIcon={<OpenInNew fontSize="small" />}
-                                  >
-                                    {r.isGroupRound ? 'Join Group Call' : 'Join Call'}
-                                  </Button>
-                                )}
+                                <Stack direction="row" spacing={1} alignItems="center">
+                                  {linkedAssessment ? (
+                                    linkedAssessment.submitted ? (
+                                      <StatusBadge label="Submitted" variant="success" />
+                                    ) : linkedAssessment.windowStatus === 'UPCOMING' ? (
+                                      <Chip
+                                        label={`Opens ${String(linkedAssessment.scheduledAt).replace('T', ' ').slice(0, 16)}`}
+                                        size="small"
+                                        color="info"
+                                        variant="outlined"
+                                      />
+                                    ) : linkedAssessment.windowStatus === 'CLOSED' ? (
+                                      <Chip label="Time Slot Closed" size="small" color="default" variant="outlined" />
+                                    ) : (
+                                      <Button
+                                        size="small"
+                                        variant="contained"
+                                        startIcon={<Code fontSize="small" />}
+                                        onClick={() => navigate(`/candidate/assessments/${linkedAssessment.roundId}`)}
+                                      >
+                                        Start Test
+                                      </Button>
+                                    )
+                                  ) : isAssessmentRound ? (
+                                    <Chip label="Test pending setup by recruiter" size="small" color="warning" variant="outlined" />
+                                  ) : null}
+                                  {r.deliveryMode !== 'OFFLINE' && r.meetingLink && (
+                                    <Button
+                                      size="small"
+                                      variant="contained"
+                                      component="a"
+                                      href={r.meetingLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      endIcon={<OpenInNew fontSize="small" />}
+                                    >
+                                      {r.isGroupRound ? 'Join Group Call' : 'Join Call'}
+                                    </Button>
+                                  )}
+                                </Stack>
                               </Box>
                               {r.scheduledAt && (
                                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
@@ -303,7 +338,8 @@ function CandidatePortalPage() {
                                 </Typography>
                               )}
                             </Box>
-                          ))}
+                            );
+                          })}
                         </Stack>
                       </Box>
                     )}
@@ -311,7 +347,7 @@ function CandidatePortalPage() {
                     {app.assessments?.length > 0 && (
                       <Box sx={{ mt: 2 }}>
                         <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                          ONLINE ASSESSMENTS (MCQ &amp; CODING)
+                          ONLINE ASSESSMENTS
                         </Typography>
                         <Stack spacing={1}>
                           {app.assessments.map((a) => (
@@ -330,10 +366,15 @@ function CandidatePortalPage() {
                                 <Typography variant="body2" fontWeight={600}>{a.title}</Typography>
                                 <Typography variant="caption" color="text.secondary">
                                   {a.roundName} · {a.durationMinutes} min
+                                  {a.scheduledAt ? ` · Slot: ${String(a.scheduledAt).replace('T', ' ').slice(0, 16)}` : ''}
                                 </Typography>
                               </Box>
                               {a.submitted ? (
-                                <StatusBadge label={`Submitted (${a.mcqScore ?? 0}%)`} variant="success" />
+                                <StatusBadge label="Submitted" variant="success" />
+                              ) : a.windowStatus === 'UPCOMING' ? (
+                                <Chip label="Not Open Yet" size="small" color="info" variant="outlined" />
+                              ) : a.windowStatus === 'CLOSED' ? (
+                                <Chip label="Time Slot Closed" size="small" color="default" variant="outlined" />
                               ) : (
                                 <Button
                                   size="small"

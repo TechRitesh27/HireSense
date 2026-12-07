@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Grid,
@@ -14,6 +14,8 @@ import {
   CircularProgress,
   Alert,
   Stack,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import { Timer, Send, CheckCircleOutline, ArrowBack } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -38,9 +40,12 @@ function CandidateAssessmentPage() {
   const [mcqAnswers, setMcqAnswers] = useState({});
   const [language, setLanguage] = useState('java');
   const [code, setCode] = useState(LANGUAGES[0].starter);
+  const [codeByProblem, setCodeByProblem] = useState({});
+  const [activeProblemIdx, setActiveProblemIdx] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(1800);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const autoSubmittedRef = useRef(false);
 
   useEffect(() => {
     const load = async () => {
@@ -48,15 +53,31 @@ function CandidateAssessmentPage() {
         setLoading(true);
         const res = await getAssessmentForCandidate(roundId);
         setAssessment(res.data);
-        setSecondsLeft((res.data.durationMinutes || 30) * 60);
-        if (res.data.codingChallenge?.defaultLanguage) {
-          setLanguage(res.data.codingChallenge.defaultLanguage);
-        }
-        if (res.data.codingChallenge?.starterCode) {
-          setCode(res.data.codingChallenge.starterCode);
+        const initialSeconds = res.data.remainingSeconds != null
+          ? res.data.remainingSeconds
+          : (res.data.durationMinutes || 30) * 60;
+        setSecondsLeft(initialSeconds);
+        const list = res.data.codingChallenges?.length > 0
+          ? res.data.codingChallenges
+          : res.data.codingChallenge
+          ? [res.data.codingChallenge]
+          : [];
+        const defaultLang = list[0]?.defaultLanguage || 'java';
+        setLanguage(defaultLang);
+        const foundLang = LANGUAGES.find((l) => l.value === defaultLang) || LANGUAGES[0];
+        const initialMap = {};
+        list.forEach((cc, idx) => {
+          const key = cc.title || cc.id || `Problem ${idx + 1}`;
+          initialMap[key] = cc.starterCode || foundLang.starter;
+        });
+        setCodeByProblem(initialMap);
+        if (list[0]?.starterCode) {
+          setCode(list[0].starterCode);
+        } else {
+          setCode(foundLang.starter);
         }
       } catch (err) {
-        setError(err.response?.data || 'Failed to load assessment.');
+        setError(err.response?.data?.message || err.response?.data || 'Failed to load assessment.');
       } finally {
         setLoading(false);
       }
@@ -64,13 +85,43 @@ function CandidateAssessmentPage() {
     load();
   }, [roundId]);
 
+  const handleSubmit = useCallback(async () => {
+    if (submitting || result) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const hasCoding = assessment?.roundType !== 'ASSESSMENT'
+        && ((assessment?.codingChallenges?.length > 0) || Boolean(assessment?.codingChallenge));
+      const res = await submitAssessment(roundId, {
+        mcqAnswers,
+        codeSubmission: hasCoding ? code : null,
+        codeSubmissions: hasCoding ? codeByProblem : null,
+        codingLanguage: hasCoding ? language : null,
+      });
+      setResult(res.data);
+    } catch (err) {
+      setError(err.response?.data?.message || err.response?.data || 'Submission failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }, [assessment, code, language, mcqAnswers, result, roundId, submitting]);
+
   useEffect(() => {
-    if (!assessment || assessment.alreadySubmitted || result) return;
+    if (!assessment || assessment.alreadySubmitted || result || assessment.windowStatus !== 'OPEN') return;
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          if (!autoSubmittedRef.current) {
+            autoSubmittedRef.current = true;
+            handleSubmit();
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
     return () => clearInterval(timer);
-  }, [assessment, result]);
+  }, [assessment, handleSubmit, result]);
 
   const formatTime = (secs) => {
     const m = Math.floor(secs / 60);
@@ -86,35 +137,37 @@ function CandidateAssessmentPage() {
     }
   };
 
-  const handleSubmit = async () => {
-    setSubmitting(true);
-    setError('');
-    try {
-      const res = await submitAssessment(roundId, {
-        mcqAnswers,
-        codeSubmission: code,
-        codingLanguage: language,
-      });
-      setResult(res.data);
-    } catch (err) {
-      setError(err.response?.data || 'Submission failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const codingList = assessment?.roundType === 'ASSESSMENT'
+    ? []
+    : assessment?.codingChallenges?.length > 0
+    ? assessment.codingChallenges
+    : assessment?.codingChallenge
+    ? [assessment.codingChallenge]
+    : [];
+  const showCoding = codingList.length > 0;
+  const activeChallenge = codingList[activeProblemIdx] || codingList[0] || null;
+  const activeKey = activeChallenge ? (activeChallenge.title || activeChallenge.id || `Problem ${activeProblemIdx + 1}`) : 'default';
+  const activeCodeValue = codeByProblem[activeKey] ?? code;
+  const isOpenWindow = assessment?.windowStatus === 'OPEN';
+  const answeredCount = Object.keys(mcqAnswers).length;
+  const totalMcqs = assessment?.mcqs?.length || 0;
 
   return (
     <CandidateLayout>
       <PageHeader
-        title={assessment?.title || 'Technical Assessment'}
-        subtitle={assessment ? `${assessment.roundName} · Answer MCQs and complete the coding challenge` : ''}
+        title={assessment?.title || 'Assessment'}
+        subtitle={
+          assessment
+            ? `${assessment.roundName} · ${showCoding ? 'Answer MCQs and complete the coding challenge' : 'Answer all Multiple Choice Questions within the time limit'}`
+            : ''
+        }
         backAction={
           <Button size="small" startIcon={<ArrowBack />} onClick={() => navigate('/candidate/dashboard')}>
             Back to Portal
           </Button>
         }
         actions={
-          assessment && !assessment.alreadySubmitted && !result && (
+          assessment && isOpenWindow && !assessment.alreadySubmitted && !result && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
               <StatusBadge
                 label={`Time Left: ${formatTime(secondsLeft)}`}
@@ -144,11 +197,8 @@ function CandidateAssessmentPage() {
             <Typography variant="h5" fontWeight={700} gutterBottom>
               Assessment Submitted!
             </Typography>
-            <Typography variant="body1" sx={{ mb: 2 }}>
-              MCQ Score: <b>{result.mcqScore}%</b> ({result.correctCount} / {result.totalMcqs} correct)
-            </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              Your code solution and MCQ score have been recorded for this round.
+              {result.message || 'Your responses have been recorded. Results will be reviewed and shared by the hiring team.'}
             </Typography>
             <Button variant="contained" onClick={() => navigate('/candidate/dashboard')}>
               Return to Portal
@@ -157,107 +207,188 @@ function CandidateAssessmentPage() {
         </Card>
       ) : assessment?.alreadySubmitted ? (
         <Alert severity="info">
-          You have already submitted this assessment. Check your Candidate Portal for results.
+          You have already submitted this assessment. Results will be shared by the hiring team after review.
+        </Alert>
+      ) : assessment?.windowStatus === 'UPCOMING' ? (
+        <Alert severity="info">
+          This assessment is scheduled for{' '}
+          <b>{String(assessment.scheduledAt).replace('T', ' ').slice(0, 16)}</b>
+          {assessment.windowEndAt ? ` to ${String(assessment.windowEndAt).replace('T', ' ').slice(0, 16)}` : ''}.
+          Please return during the scheduled time slot.
+        </Alert>
+      ) : assessment?.windowStatus === 'CLOSED' ? (
+        <Alert severity="warning">
+          The scheduled time slot for this assessment ({String(assessment.scheduledAt).replace('T', ' ').slice(0, 16)} – {String(assessment.windowEndAt).replace('T', ' ').slice(0, 16)}) has ended.
         </Alert>
       ) : assessment && (
-        <Grid container spacing={3}>
-          {/* Left: MCQ Section */}
-          <Grid item xs={12} lg={6}>
-            <Card>
-              <CardContent sx={{ p: 2.5 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-                  <Typography variant="subtitle1" fontWeight={600}>
-                    Multiple Choice Questions ({assessment.mcqs?.length || 0})
-                  </Typography>
-                  <Timer fontSize="small" color="action" />
-                </Box>
+        <Box sx={{ pb: 10 }}>
+          <Grid container spacing={3}>
+            {/* MCQ Section (hidden when a CODING round has 0 MCQs) */}
+            {(totalMcqs > 0 || !showCoding) && (
+            <Grid item xs={12} lg={showCoding ? 6 : 12}>
+              <Card>
+                <CardContent sx={{ p: 2.5 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                    <Typography variant="subtitle1" fontWeight={600}>
+                      Multiple Choice Questions ({totalMcqs})
+                    </Typography>
+                    <Timer fontSize="small" color="action" />
+                  </Box>
 
-                {(!assessment.mcqs || assessment.mcqs.length === 0) ? (
-                  <Typography variant="body2" color="text.secondary">
-                    No MCQs configured for this round. Complete the coding challenge on the right.
-                  </Typography>
-                ) : (
-                  <Stack spacing={2.5}>
-                    {assessment.mcqs.map((q, idx) => (
-                      <Box key={q.id || idx} sx={{ p: 2, borderRadius: 2, border: '1px solid #e4e4e7' }}>
-                        <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>
-                          {idx + 1}. {q.question}
-                        </Typography>
-                        <RadioGroup
-                          value={mcqAnswers[q.id] ?? ''}
-                          onChange={(e) =>
-                            setMcqAnswers((prev) => ({ ...prev, [q.id]: parseInt(e.target.value, 10) }))
-                          }
-                        >
-                          {(q.options || []).map((opt, oIdx) => (
-                            <FormControlLabel
-                              key={oIdx}
-                              value={oIdx}
-                              control={<Radio size="small" />}
-                              label={<Typography variant="body2">{opt}</Typography>}
-                            />
-                          ))}
-                        </RadioGroup>
-                      </Box>
-                    ))}
-                  </Stack>
-                )}
-              </CardContent>
-            </Card>
+                  {totalMcqs === 0 ? (
+                    <Typography variant="body2" color="text.secondary">
+                      No MCQs configured for this round.
+                    </Typography>
+                  ) : (
+                    <Stack spacing={2.5}>
+                      {assessment.mcqs.map((q, idx) => (
+                        <Box key={q.id || idx} sx={{ p: 2, borderRadius: 2, border: '1px solid #e4e4e7' }}>
+                          <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>
+                            {idx + 1}. {q.question}
+                          </Typography>
+                          <RadioGroup
+                            value={mcqAnswers[q.id] ?? ''}
+                            onChange={(e) =>
+                              setMcqAnswers((prev) => ({ ...prev, [q.id]: parseInt(e.target.value, 10) }))
+                            }
+                          >
+                            {(q.options || []).map((opt, oIdx) => (
+                              <FormControlLabel
+                                key={oIdx}
+                                value={oIdx}
+                                control={<Radio size="small" />}
+                                label={<Typography variant="body2">{opt}</Typography>}
+                              />
+                            ))}
+                          </RadioGroup>
+                        </Box>
+                      ))}
+                    </Stack>
+                  )}
+                </CardContent>
+              </Card>
+            </Grid>
+            )}
+
+            {/* Coding Workspace (only shown for CODING rounds with coding challenge(s)) */}
+            {showCoding && (
+              <Grid item xs={12} lg={totalMcqs > 0 ? 6 : 12}>
+                <Card sx={{ height: '100%' }}>
+                  <CardContent sx={{ p: 2.5 }}>
+                    {codingList.length > 1 && (
+                      <Tabs
+                        value={activeProblemIdx}
+                        onChange={(_, v) => setActiveProblemIdx(v)}
+                        variant="scrollable"
+                        scrollButtons="auto"
+                        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+                      >
+                        {codingList.map((cc, idx) => (
+                          <Tab key={cc.id || idx} label={`Problem ${idx + 1}: ${cc.title || 'Challenge'}`} />
+                        ))}
+                      </Tabs>
+                    )}
+
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, gap: 2 }}>
+                      <Typography variant="subtitle1" fontWeight={600}>
+                        {activeChallenge?.title || 'Coding Workspace'}
+                      </Typography>
+                      <TextField
+                        select
+                        size="small"
+                        label="Language"
+                        value={language}
+                        onChange={(e) => handleLanguageChange(e.target.value)}
+                        sx={{ width: 170 }}
+                      >
+                        {LANGUAGES.map((l) => (
+                          <MenuItem key={l.value} value={l.value}>{l.label}</MenuItem>
+                        ))}
+                      </TextField>
+                    </Box>
+
+                    {activeChallenge?.prompt && (
+                      <Alert severity="info" sx={{ mb: 2, whiteSpace: 'pre-line' }}>
+                        {activeChallenge.prompt}
+                      </Alert>
+                    )}
+
+                    <Box
+                      component="textarea"
+                      value={activeCodeValue}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCode(val);
+                        setCodeByProblem((prev) => ({ ...prev, [activeKey]: val }));
+                      }}
+                      spellCheck={false}
+                      sx={{
+                        width: '100%',
+                        minHeight: 380,
+                        p: 2,
+                        borderRadius: '8px',
+                        border: '1px solid #27272a',
+                        bgcolor: '#09090b',
+                        color: '#fafafa',
+                        fontFamily: '"JetBrains Mono", "Fira Code", Consolas, monospace',
+                        fontSize: '0.85rem',
+                        lineHeight: 1.6,
+                        resize: 'vertical',
+                        outline: 'none',
+                      }}
+                    />
+                  </CardContent>
+                </Card>
+              </Grid>
+            )}
           </Grid>
 
-          {/* Right: Built-in Code Writer */}
-          <Grid item xs={12} lg={6}>
-            <Card sx={{ height: '100%' }}>
-              <CardContent sx={{ p: 2.5 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, gap: 2 }}>
-                  <Typography variant="subtitle1" fontWeight={600}>
-                    {assessment.codingChallenge?.title || 'Coding Workspace'}
-                  </Typography>
-                  <TextField
-                    select
-                    size="small"
-                    label="Language"
-                    value={language}
-                    onChange={(e) => handleLanguageChange(e.target.value)}
-                    sx={{ width: 170 }}
-                  >
-                    {LANGUAGES.map((l) => (
-                      <MenuItem key={l.value} value={l.value}>{l.label}</MenuItem>
-                    ))}
-                  </TextField>
-                </Box>
-
-                {assessment.codingChallenge?.prompt && (
-                  <Alert severity="info" sx={{ mb: 2, whiteSpace: 'pre-line' }}>
-                    {assessment.codingChallenge.prompt}
-                  </Alert>
-                )}
-
-                <Box
-                  component="textarea"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  spellCheck={false}
-                  sx={{
-                    width: '100%',
-                    minHeight: 380,
-                    p: 2,
-                    borderRadius: '8px',
-                    border: '1px solid #27272a',
-                    bgcolor: '#09090b',
-                    color: '#fafafa',
-                    fontFamily: '"JetBrains Mono", "Fira Code", Consolas, monospace',
-                    fontSize: '0.85rem',
-                    lineHeight: 1.6,
-                    resize: 'vertical',
-                    outline: 'none',
-                  }}
+          {/* Sticky Bottom Submit Bar */}
+          <Card
+            elevation={4}
+            sx={{
+              position: 'sticky',
+              bottom: 16,
+              mt: 3,
+              zIndex: 20,
+              border: '1px solid #e4e4e7',
+            }}
+          >
+            <CardContent
+              sx={{
+                py: 1.5,
+                px: 2.5,
+                '&:last-child': { pb: 1.5 },
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1.5,
+              }}
+            >
+              <Stack direction="row" spacing={1.5} alignItems="center">
+                <StatusBadge
+                  label={`Time Left: ${formatTime(secondsLeft)}`}
+                  variant={secondsLeft < 300 ? 'error' : 'info'}
                 />
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
+                {totalMcqs > 0 && (
+                  <Typography variant="body2" color="text.secondary">
+                    Answered: <b>{answeredCount}</b> / {totalMcqs}
+                  </Typography>
+                )}
+              </Stack>
+              <Button
+                variant="contained"
+                size="large"
+                startIcon={<Send fontSize="small" />}
+                disabled={submitting}
+                onClick={handleSubmit}
+              >
+                {submitting ? 'Submitting...' : 'Submit Assessment'}
+              </Button>
+            </CardContent>
+          </Card>
+        </Box>
       )}
     </CandidateLayout>
   );

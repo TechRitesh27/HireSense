@@ -20,3 +20,9 @@ export const registerMemberByDomain = (data) =>
 
 export const registerCandidateSelfService = (data) =>
   axiosInstance.post('/auth/register-candidate', data);
+
+export const forgotPassword = (email) =>
+  axiosInstance.post('/auth/forgot-password', { email });
+
+export const resetPassword = (data) =>
+  axiosInstance.post('/auth/reset-password', data);

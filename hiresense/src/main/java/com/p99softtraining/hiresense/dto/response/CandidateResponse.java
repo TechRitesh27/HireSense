@@ -55,4 +55,18 @@ public class CandidateResponse {
     private String decisionNotes;
 
     private Integer jdMatchScore;
+
+    private String resumeProfileStatus;
+
+    private UUID currentRoundId;
+
+    private String currentRoundName;
+
+    private UUID eliminatedRoundId;
+
+    private String eliminatedRoundName;
+
+    private Double latestRoundScore;
+
+    private String latestRoundName;
 }

@@ -8,7 +8,9 @@ import com.p99softtraining.hiresense.dto.response.RowErrorResponse;
 import com.p99softtraining.hiresense.entity.Candidate;
 import com.p99softtraining.hiresense.entity.CandidateProfile;
 import com.p99softtraining.hiresense.entity.Company;
+import com.p99softtraining.hiresense.entity.EvaluationResult;
 import com.p99softtraining.hiresense.entity.HiringDrive;
+import com.p99softtraining.hiresense.entity.InterviewRound;
 import com.p99softtraining.hiresense.enums.CandidateStatus;
 import com.p99softtraining.hiresense.exception.ResourceAlreadyExistsException;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
@@ -18,19 +20,26 @@ import com.p99softtraining.hiresense.parser.ParsedCandidateData;
 import com.p99softtraining.hiresense.parser.ParsedRow;
 import com.p99softtraining.hiresense.repository.CandidateProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
+import com.p99softtraining.hiresense.repository.EvaluationResultRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
+import com.p99softtraining.hiresense.repository.InterviewRoundRepository;
 import com.p99softtraining.hiresense.service.CandidateService;
 import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import com.p99softtraining.hiresense.service.SpreadsheetDownloader;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -40,12 +49,17 @@ public class CandidateServiceImpl implements CandidateService {
     private final CandidateRepository candidateRepository;
     private final CandidateProfileRepository profileRepository;
     private final HiringDriveRepository hiringDriveRepository;
+    private final InterviewRoundRepository roundRepository;
+    private final EvaluationResultRepository evaluationResultRepository;
     private final SecurityService securityService;
     private final EmailQueueService emailQueueService;
     private final ResumeIntelligenceService resumeIntelligenceService;
     private final CandidateMapper candidateMapper;
     private final List<CandidateFileParser> fileParsers;
     private final List<SpreadsheetDownloader> spreadsheetDownloaders;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Override
     public CandidateResponse createCandidate(
@@ -72,6 +86,133 @@ public class CandidateServiceImpl implements CandidateService {
     }
 
     @Override
+    @Transactional
+    public CandidateResponse updateCandidate(UUID hiringDriveId, UUID candidateId, CreateCandidateRequest request) {
+        HiringDrive hiringDrive = getCompanyHiringDrive(hiringDriveId);
+        Candidate candidate = candidateRepository.findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found"));
+        if (!candidate.getHiringDrive().getId().equals(hiringDrive.getId())) {
+            throw new ResourceNotFoundException("Candidate not found");
+        }
+
+        String newEmail = request.getEmail().trim();
+        if (!candidate.getEmail().equalsIgnoreCase(newEmail)
+                && candidateRepository.existsByHiringDriveIdAndEmailIgnoreCase(hiringDrive.getId(), newEmail)) {
+            throw new ResourceAlreadyExistsException("Another candidate with this email already exists in this hiring drive");
+        }
+
+        String oldResumeUrl = candidate.getResumeUrl();
+        candidate.setFullName(request.getFullName().trim());
+        candidate.setEmail(newEmail);
+        candidate.setPhone(request.getPhone());
+        candidate.setCollegeName(request.getCollegeName());
+        candidate.setDegree(request.getDegree());
+        candidate.setBranch(request.getBranch());
+        candidate.setGraduationYear(request.getGraduationYear());
+        if (request.getExperienceType() != null && !request.getExperienceType().isBlank()) {
+            candidate.setExperienceType(request.getExperienceType());
+        }
+        if (request.getExperienceYears() != null) {
+            candidate.setExperienceYears(request.getExperienceYears());
+        }
+        candidate.setCurrentCompany(request.getCurrentCompany());
+        candidate.setCurrentRole(request.getCurrentRole());
+        candidate.setResumeUrl(request.getResumeUrl() != null ? request.getResumeUrl().trim() : "");
+
+        Candidate saved = candidateRepository.save(candidate);
+        boolean resumeChanged = saved.getResumeUrl() != null && !saved.getResumeUrl().isBlank()
+                && !saved.getResumeUrl().equals(oldResumeUrl);
+        if (resumeChanged) {
+            profileRepository.findByCandidateId(saved.getId()).ifPresent(p -> {
+                profileRepository.delete(p);
+                profileRepository.flush();
+            });
+            UUID savedId = saved.getId();
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            resumeIntelligenceService.parseResumeAsync(savedId);
+                        }
+                    }
+            );
+        }
+        return candidateMapper.toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public void deleteCandidate(UUID hiringDriveId, UUID candidateId) {
+        HiringDrive hiringDrive = getCompanyHiringDrive(hiringDriveId);
+        Candidate candidate = candidateRepository.findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found"));
+        if (!candidate.getHiringDrive().getId().equals(hiringDrive.getId())) {
+            throw new ResourceNotFoundException("Candidate not found");
+        }
+
+        entityManager.createNativeQuery(
+                "DELETE FROM interview_questions WHERE interview_session_id IN (SELECT id FROM interview_sessions WHERE candidate_id = :cid)")
+                .setParameter("cid", candidateId).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM evaluation_results WHERE candidate_id = :cid")
+                .setParameter("cid", candidateId).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM interview_sessions WHERE candidate_id = :cid")
+                .setParameter("cid", candidateId).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM interviewer_assignments WHERE candidate_id = :cid")
+                .setParameter("cid", candidateId).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM assessment_submissions WHERE candidate_id = :cid")
+                .setParameter("cid", candidateId).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM candidate_profiles WHERE candidate_id = :cid")
+                .setParameter("cid", candidateId).executeUpdate();
+
+        candidateRepository.delete(candidate);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Integer> recalculateAtsScores(UUID hiringDriveId, UUID candidateId) {
+        HiringDrive hiringDrive = getCompanyHiringDrive(hiringDriveId);
+        List<UUID> toParse = new ArrayList<>();
+        if (candidateId != null) {
+            Candidate c = candidateRepository.findById(candidateId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Candidate not found"));
+            if (!c.getHiringDrive().getId().equals(hiringDrive.getId())) {
+                throw new ResourceNotFoundException("Candidate not found");
+            }
+            if (c.getResumeUrl() != null && !c.getResumeUrl().isBlank()) {
+                profileRepository.findByCandidateId(c.getId()).ifPresent(p -> {
+                    profileRepository.delete(p);
+                    profileRepository.flush();
+                });
+                toParse.add(c.getId());
+            }
+        } else {
+            List<Candidate> all = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDrive.getId());
+            for (Candidate c : all) {
+                if (c.getResumeUrl() != null && !c.getResumeUrl().isBlank()) {
+                    profileRepository.findByCandidateId(c.getId()).ifPresent(p -> {
+                        profileRepository.delete(p);
+                        profileRepository.flush();
+                    });
+                    toParse.add(c.getId());
+                }
+            }
+        }
+        if (!toParse.isEmpty()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            for (UUID id : toParse) {
+                                resumeIntelligenceService.parseResumeAsync(id);
+                            }
+                        }
+                    }
+            );
+        }
+        return Map.of("queuedCount", toParse.size());
+    }
+
+    @Override
     public List<CandidateResponse> getCandidatesForHiringDrive(UUID hiringDriveId) {
 
         HiringDrive hiringDrive = getCompanyHiringDrive(hiringDriveId);
@@ -80,9 +221,17 @@ public class CandidateServiceImpl implements CandidateService {
                 .stream()
                 .map(c -> {
                     CandidateResponse base = candidateMapper.toResponse(c);
-                    Integer matchScore = profileRepository.findByCandidateId(c.getId())
-                            .map(CandidateProfile::getJdMatchScore)
+                    var profileOpt = profileRepository.findByCandidateId(c.getId());
+                    Integer matchScore = profileOpt.map(CandidateProfile::getJdMatchScore).orElse(null);
+                    String profileStatus = profileOpt.map(p -> p.getStatus() != null ? p.getStatus().name() : null).orElse(null);
+
+                    EvaluationResult latestEval = evaluationResultRepository
+                            .findAllByCandidateIdAndHiringDriveId(c.getId(), hiringDrive.getId())
+                            .stream()
+                            .filter(er -> er.getTotalScore() != null && er.getInterviewRound() != null)
+                            .max(java.util.Comparator.comparingInt(er -> er.getInterviewRound().getRoundOrder()))
                             .orElse(null);
+
                     return CandidateResponse.builder()
                             .id(base.getId())
                             .hiringDriveId(base.getHiringDriveId())
@@ -94,10 +243,23 @@ public class CandidateServiceImpl implements CandidateService {
                             .degree(base.getDegree())
                             .branch(base.getBranch())
                             .graduationYear(base.getGraduationYear())
+                            .experienceType(base.getExperienceType())
+                            .experienceYears(base.getExperienceYears())
+                            .currentCompany(base.getCurrentCompany())
+                            .currentRole(base.getCurrentRole())
+                            .educations(base.getEducations())
+                            .experiences(base.getExperiences())
                             .resumeUrl(base.getResumeUrl())
                             .status(base.getStatus())
                             .decisionNotes(base.getDecisionNotes())
                             .jdMatchScore(matchScore)
+                            .resumeProfileStatus(profileStatus)
+                            .currentRoundId(base.getCurrentRoundId())
+                            .currentRoundName(base.getCurrentRoundName())
+                            .eliminatedRoundId(base.getEliminatedRoundId())
+                            .eliminatedRoundName(base.getEliminatedRoundName())
+                            .latestRoundScore(latestEval != null ? latestEval.getTotalScore() : null)
+                            .latestRoundName(latestEval != null ? latestEval.getInterviewRound().getName() : null)
                             .build();
                 })
                 .toList();
@@ -128,12 +290,57 @@ public class CandidateServiceImpl implements CandidateService {
 
         candidate.setStatus(targetStatus);
         candidate.setDecisionNotes(request.getDecisionNotes());
+        if (targetStatus != CandidateStatus.REJECTED) {
+            candidate.setEliminatedRoundId(null);
+            candidate.setEliminatedRoundName(null);
+        }
         Candidate saved = candidateRepository.save(candidate);
 
         if (request.isSendEmail() && (targetStatus == CandidateStatus.SELECTED || targetStatus == CandidateStatus.REJECTED)) {
             emailQueueService.enqueueCandidateDecisionEmail(saved, targetStatus, request.getDecisionNotes());
         }
 
+        return candidateMapper.toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public CandidateResponse reopenCandidate(
+            UUID hiringDriveId,
+            UUID candidateId,
+            CandidateStatus targetStatus,
+            String notes
+    ) {
+        HiringDrive hiringDrive = getCompanyHiringDrive(hiringDriveId);
+        Candidate candidate = candidateRepository.findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found"));
+
+        if (!candidate.getHiringDrive().getId().equals(hiringDrive.getId())) {
+            throw new ResourceNotFoundException("Candidate not found");
+        }
+
+        if (candidate.getStatus() != CandidateStatus.REJECTED) {
+            throw new IllegalStateException("Only rejected candidates can be reopened.");
+        }
+
+        CandidateStatus resolvedTarget = targetStatus != null ? targetStatus : CandidateStatus.IMPORTED;
+        if (resolvedTarget != CandidateStatus.IMPORTED
+                && resolvedTarget != CandidateStatus.ASSIGNED
+                && resolvedTarget != CandidateStatus.INTERVIEW_COMPLETED) {
+            throw new IllegalArgumentException(
+                    "Reopen target status must be IMPORTED, ASSIGNED, or INTERVIEW_COMPLETED");
+        }
+
+        candidate.setStatus(resolvedTarget);
+        candidate.setEliminatedRoundId(null);
+        candidate.setEliminatedRoundName(null);
+        if (resolvedTarget == CandidateStatus.IMPORTED) {
+            candidate.setCurrentRound(null);
+        }
+        if (notes != null && !notes.isBlank()) {
+            candidate.setDecisionNotes(notes.trim());
+        }
+        Candidate saved = candidateRepository.save(candidate);
         return candidateMapper.toResponse(saved);
     }
 
@@ -196,6 +403,156 @@ public class CandidateServiceImpl implements CandidateService {
         }
 
         return processParsedData(hiringDriveId, parsedData);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Object> getCandidateHistory(UUID hiringDriveId, UUID candidateId) {
+        HiringDrive drive = getCompanyHiringDrive(hiringDriveId);
+        Candidate candidate = candidateRepository.findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found"));
+        if (!candidate.getHiringDrive().getId().equals(drive.getId())) {
+            throw new ResourceNotFoundException("Candidate not found");
+        }
+
+        Integer atsScore = profileRepository.findByCandidateId(candidateId)
+                .map(CandidateProfile::getJdMatchScore)
+                .orElse(null);
+
+        List<InterviewRound> rounds = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(hiringDriveId);
+        Map<UUID, EvaluationResult> evalByRound = new LinkedHashMap<>();
+        for (EvaluationResult er : evaluationResultRepository.findAllByCandidateIdAndHiringDriveId(candidateId, hiringDriveId)) {
+            if (er.getInterviewRound() != null) {
+                evalByRound.put(er.getInterviewRound().getId(), er);
+            }
+        }
+
+        List<Map<String, Object>> roundHistory = new ArrayList<>();
+        for (InterviewRound r : rounds) {
+            EvaluationResult er = evalByRound.get(r.getId());
+            String outcome;
+            if (candidate.getEliminatedRoundId() != null && candidate.getEliminatedRoundId().equals(r.getId())) {
+                outcome = "FAILED";
+            } else if (er != null && er.isShortlisted()) {
+                outcome = "PASSED";
+            } else if (er != null && er.getTotalScore() != null) {
+                outcome = (r.getCutoffScore() != null && er.getTotalScore() >= r.getCutoffScore()) ? "SCORED" : "BELOW_CUTOFF";
+            } else {
+                outcome = "PENDING";
+            }
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("roundId", r.getId());
+            row.put("roundOrder", r.getRoundOrder());
+            row.put("roundName", r.getName());
+            row.put("roundType", r.getRoundType().name());
+            row.put("deliveryMode", r.getDeliveryMode() != null ? r.getDeliveryMode().name() : "ONLINE");
+            row.put("cutoffScore", r.getCutoffScore());
+            row.put("score", er != null ? er.getTotalScore() : null);
+            row.put("shortlisted", er != null && er.isShortlisted());
+            row.put("outcome", outcome);
+            roundHistory.add(row);
+        }
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("candidateId", candidate.getId());
+        resp.put("fullName", candidate.getFullName());
+        resp.put("email", candidate.getEmail());
+        resp.put("status", candidate.getStatus().name());
+        resp.put("atsScore", atsScore);
+        resp.put("currentRoundName", candidate.getCurrentRound() != null ? candidate.getCurrentRound().getName() : null);
+        resp.put("eliminatedRoundName", candidate.getEliminatedRoundName());
+        resp.put("decisionNotes", candidate.getDecisionNotes());
+        resp.put("rounds", roundHistory);
+        return resp;
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Integer> bulkAtsFilter(
+            UUID hiringDriveId,
+            Integer minAtsScore,
+            Integer topN,
+            UUID targetRoundId,
+            boolean rejectBelow,
+            boolean sendEmail
+    ) {
+        HiringDrive drive = getCompanyHiringDrive(hiringDriveId);
+        InterviewRound targetRound = null;
+        if (targetRoundId != null) {
+            targetRound = roundRepository.findById(targetRoundId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Target round not found"));
+            if (!targetRound.getHiringDrive().getId().equals(hiringDriveId)) {
+                throw new ResourceNotFoundException("Target round not found");
+            }
+        }
+
+        List<Candidate> active = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId).stream()
+                .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getStatus() != CandidateStatus.SELECTED)
+                .toList();
+
+        Map<UUID, Integer> atsMap = new LinkedHashMap<>();
+        for (Candidate c : active) {
+            Integer s = profileRepository.findByCandidateId(c.getId()).map(CandidateProfile::getJdMatchScore).orElse(null);
+            atsMap.put(c.getId(), s != null ? s : -1);
+        }
+
+        List<Candidate> sorted = active.stream()
+                .sorted(Comparator.comparingInt((Candidate c) -> atsMap.get(c.getId())).reversed())
+                .toList();
+
+        List<Candidate> passed = new ArrayList<>();
+        List<Candidate> failed = new ArrayList<>();
+        for (Candidate c : sorted) {
+            int score = atsMap.get(c.getId());
+            boolean meetsMin = minAtsScore == null || score >= minAtsScore;
+            boolean withinTop = topN == null || passed.size() < topN;
+            if (meetsMin && withinTop && score >= 0) {
+                passed.add(c);
+            } else {
+                failed.add(c);
+            }
+        }
+
+        int advanced = 0;
+        for (Candidate c : passed) {
+            if (targetRound != null) {
+                c.setCurrentRound(targetRound);
+                candidateRepository.save(c);
+            }
+            advanced++;
+            if (sendEmail && targetRound != null && c.getEmail() != null && !c.getEmail().isBlank()) {
+                emailQueueService.enqueue(
+                        c.getId(), c.getEmail(), c.getFullName(),
+                        "Shortlisted for " + targetRound.getName() + " — " + drive.getTitle(),
+                        "Hi " + c.getFullName() + ",\n\nBased on your profile & ATS screening for " + drive.getTitle() +
+                                " at " + drive.getCompany().getName() + ", you have been shortlisted for " + targetRound.getName() +
+                                ".\n\nBest regards,\n" + drive.getCompany().getName() + " Hiring Team"
+                );
+            }
+        }
+
+        int rejected = 0;
+        if (rejectBelow) {
+            for (Candidate c : failed) {
+                c.setStatus(CandidateStatus.REJECTED);
+                c.setEliminatedRoundName("ATS Screening");
+                c.setDecisionNotes("Did not meet ATS screening criteria.");
+                candidateRepository.save(c);
+                rejected++;
+                if (sendEmail && c.getEmail() != null && !c.getEmail().isBlank()) {
+                    emailQueueService.enqueue(
+                            c.getId(), c.getEmail(), c.getFullName(),
+                            "Application Update — " + drive.getTitle(),
+                            "Hi " + c.getFullName() + ",\n\nThank you for applying to " + drive.getTitle() +
+                                    " at " + drive.getCompany().getName() + ". At this time we are moving forward with other candidates.\n\nBest regards,\n" +
+                                    drive.getCompany().getName() + " Hiring Team"
+                    );
+                }
+            }
+        }
+
+        return Map.of("advancedCount", advanced, "rejectedCount", rejected);
     }
 
     private ExcelUploadResponse processParsedData(UUID hiringDriveId, ParsedCandidateData parsedData) {

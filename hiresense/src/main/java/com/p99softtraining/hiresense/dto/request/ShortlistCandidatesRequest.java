@@ -17,4 +17,6 @@ public class ShortlistCandidatesRequest {
     private UUID nextRoundId;
 
     private boolean sendEmail = false;
+
+    private Boolean rejectRemaining;
 }

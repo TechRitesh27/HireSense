@@ -58,6 +58,9 @@ public class AssignmentServiceImpl implements AssignmentService {
         validateHiringDriveIsActive(hiringDrive);
 
         Candidate candidate = resolveHiringDriveCandidate(candidateId, hiringDriveId);
+        if (candidate.getStatus() == CandidateStatus.REJECTED) {
+            throw new IllegalStateException("Cannot assign an interviewer to a rejected candidate.");
+        }
 
         // Validate the round belongs to this hiring drive
         InterviewRound round = roundRepository.findById(request.getInterviewRoundId())
@@ -65,6 +68,10 @@ public class AssignmentServiceImpl implements AssignmentService {
                         "Interview round not found: " + request.getInterviewRoundId()));
         if (!round.getHiringDrive().getId().equals(hiringDriveId)) {
             throw new ResourceNotFoundException("Interview round does not belong to this hiring drive");
+        }
+        if (!round.isRequiresInterviewer()) {
+            throw new IllegalArgumentException(
+                    "Round '" + round.getName() + "' (" + round.getRoundType() + ") does not require an interviewer.");
         }
 
         List<InterviewerAssignment> created = new ArrayList<>();
@@ -107,9 +114,17 @@ public class AssignmentServiceImpl implements AssignmentService {
             }
         }
 
-        // Promote candidate status only if still IMPORTED
+        // Promote candidate status & advance currentRound if needed
+        boolean updated = false;
         if (candidate.getStatus() == CandidateStatus.IMPORTED) {
             candidate.setStatus(CandidateStatus.ASSIGNED);
+            updated = true;
+        }
+        if (candidate.getCurrentRound() == null || round.getRoundOrder() > candidate.getCurrentRound().getRoundOrder()) {
+            candidate.setCurrentRound(round);
+            updated = true;
+        }
+        if (updated) {
             candidateRepository.save(candidate);
         }
 

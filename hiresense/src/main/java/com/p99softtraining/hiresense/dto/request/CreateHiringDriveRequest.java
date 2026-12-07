@@ -32,6 +32,16 @@ public class CreateHiringDriveRequest {
 
     private String employmentType;
 
+    private String experienceRange;
+
+    private String salaryRange;
+
+    private String keyResponsibilities;
+
+    private String qualifications;
+
+    private String otherDetails;
+
     private List<CustomFormField> customFields;
 
     @NotNull

@@ -1,5 +1,6 @@
 package com.p99softtraining.hiresense.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.p99softtraining.hiresense.enums.DeliveryMode;
 import com.p99softtraining.hiresense.enums.RoundType;
 import lombok.Builder;
@@ -22,7 +23,10 @@ public class InterviewRoundResponse {
     private boolean requiresInterviewer;
     private boolean requiresQuestionScreen;
     private boolean requiresCodingScreen;
+    @JsonProperty("isGroupRound")
     private boolean isGroupRound;
+    @JsonProperty("isElimination")
+    private boolean isElimination;
     private String meetingLink;
     private String venueAddress;
     private LocalDateTime scheduledAt;

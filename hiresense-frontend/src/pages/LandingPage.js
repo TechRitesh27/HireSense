@@ -284,13 +284,33 @@ function LandingPage() {
                       <Typography variant="h6" fontWeight={700} gutterBottom sx={{ fontSize: '1.05rem' }}>
                         {post.postTitle || post.title}
                       </Typography>
-                      {post.location && (
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.25, color: tokens.textSecondary }}>
-                          <LocationOn sx={{ fontSize: 15 }} />
-                          <Typography variant="caption">{post.location}</Typography>
+                      {(post.location || post.experienceRange || post.salaryRange) && (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1.25, color: tokens.textSecondary }}>
+                          {post.location && (
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.4 }}>
+                              <LocationOn sx={{ fontSize: 15 }} />
+                              <Typography variant="caption">{post.location}</Typography>
+                            </Box>
+                          )}
+                          {post.experienceRange && (
+                            <Chip label={`Exp: ${post.experienceRange}`} size="small" variant="outlined" />
+                          )}
+                          {post.salaryRange && (
+                            <Chip label={post.salaryRange} size="small" variant="outlined" color="success" />
+                          )}
                         </Box>
                       )}
-                      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{
+                          mb: 2,
+                          display: '-webkit-box',
+                          WebkitLineClamp: 3,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                        }}
+                      >
                         {post.postSummary || post.description || post.jobDescription || 'Apply now to join our hiring process.'}
                       </Typography>
                       {post.requiredSkills && (

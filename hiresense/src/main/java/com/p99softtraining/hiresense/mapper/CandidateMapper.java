@@ -55,6 +55,10 @@ public class CandidateMapper {
                 .resumeUrl(candidate.getResumeUrl())
                 .status(candidate.getStatus())
                 .decisionNotes(candidate.getDecisionNotes())
+                .currentRoundId(candidate.getCurrentRound() != null ? candidate.getCurrentRound().getId() : null)
+                .currentRoundName(candidate.getCurrentRound() != null ? candidate.getCurrentRound().getName() : null)
+                .eliminatedRoundId(candidate.getEliminatedRoundId())
+                .eliminatedRoundName(candidate.getEliminatedRoundName())
                 .build();
     }
 

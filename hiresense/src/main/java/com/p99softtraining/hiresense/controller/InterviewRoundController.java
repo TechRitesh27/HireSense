@@ -1,5 +1,6 @@
 package com.p99softtraining.hiresense.controller;
 
+import com.p99softtraining.hiresense.dto.request.AutoShortlistRequest;
 import com.p99softtraining.hiresense.dto.request.BulkRoundScoreRequest;
 import com.p99softtraining.hiresense.dto.request.CreateInterviewRoundRequest;
 import com.p99softtraining.hiresense.dto.request.ShortlistCandidatesRequest;
@@ -35,6 +36,26 @@ public class InterviewRoundController {
         );
     }
 
+    @PutMapping("/{roundId}")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<InterviewRoundResponse> updateRound(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID roundId,
+            @Valid @RequestBody CreateInterviewRoundRequest request
+    ) {
+        return ResponseEntity.ok(interviewRoundService.updateRound(hiringDriveId, roundId, request));
+    }
+
+    @DeleteMapping("/{roundId}")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Void> deleteRound(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID roundId
+    ) {
+        interviewRoundService.deleteRound(hiringDriveId, roundId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping
     @PreAuthorize("hasAnyRole('COMPANY_ADMIN', 'INTERVIEWER')")
     public ResponseEntity<List<InterviewRoundResponse>> getRounds(
@@ -54,6 +75,16 @@ public class InterviewRoundController {
     ) {
         int shortlistedCount = interviewRoundService.shortlistCandidates(hiringDriveId, roundId, request);
         return ResponseEntity.ok(Map.of("shortlistedCount", shortlistedCount));
+    }
+
+    @PostMapping("/{roundId}/auto-shortlist")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Map<String, Integer>> autoShortlistCandidates(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID roundId,
+            @RequestBody AutoShortlistRequest request
+    ) {
+        return ResponseEntity.ok(interviewRoundService.autoShortlistByCutoff(hiringDriveId, roundId, request));
     }
 
     @PostMapping("/{roundId}/scores")

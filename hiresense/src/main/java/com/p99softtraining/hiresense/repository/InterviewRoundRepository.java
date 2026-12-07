@@ -13,4 +13,6 @@ public interface InterviewRoundRepository extends JpaRepository<InterviewRound, 
     boolean existsByHiringDriveIdAndName(UUID hiringDriveId, String name);
 
     List<InterviewRound> findByHiringDriveIdOrderByCreatedAtAsc(UUID hiringDriveId);
+
+    List<InterviewRound> findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(UUID hiringDriveId);
 }

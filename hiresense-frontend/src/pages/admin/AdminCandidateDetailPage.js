@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Box, Typography, Card, CardContent, CardHeader,
+  Box, Typography, Card, CardContent, CardHeader, Button,
   Chip, Stack, Divider, CircularProgress, Alert, LinearProgress,
   Breadcrumbs, Link, Grid, Tabs, Tab,
 } from '@mui/material';
+import { Restore } from '@mui/icons-material';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { getCandidateProfile } from '../../api/resumeApi';
+import { getCandidateHistory, reopenCandidate } from '../../api/candidateApi';
 import { getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 
 function TabPanel({ children, value, index }) {
@@ -24,24 +26,46 @@ function AdminCandidateDetailPage() {
 
   const [tab, setTab] = useState(0);
   const [profile, setProfile] = useState(null);
+  const [history, setHistory] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const [actionMessage, setActionMessage] = useState('');
 
-  // Load automatically parsed profile
+  // Load automatically parsed profile + round history
   const fetchProfile = useCallback(async () => {
     try {
       setProfileLoading(true);
-      const res = await getCandidateProfile(candidateId);
-      setProfile(res.data);
-    } catch {
-      // Auto-parse may still be running in the background
+      const [profRes, histRes] = await Promise.all([
+        getCandidateProfile(candidateId).catch(() => ({ data: null })),
+        hiringDriveId ? getCandidateHistory(hiringDriveId, candidateId).catch(() => ({ data: null })) : Promise.resolve({ data: null }),
+      ]);
+      setProfile(profRes.data);
+      setHistory(histRes.data);
     } finally {
       setProfileLoading(false);
     }
-  }, [candidateId]);
+  }, [candidateId, hiringDriveId]);
 
   useEffect(() => {
     fetchProfile();
   }, [fetchProfile]);
+
+  const handleReopen = async () => {
+    if (!hiringDriveId) return;
+    setReopening(true);
+    setActionMessage('');
+    try {
+      await reopenCandidate(hiringDriveId, candidateId, 'IMPORTED', 'Reopened from Candidate Detail');
+      setActionMessage('Candidate reopened to Imported status.');
+      await fetchProfile();
+    } catch (err) {
+      setActionMessage(err.response?.data?.message || err.response?.data || 'Failed to reopen candidate.');
+    } finally {
+      setReopening(false);
+    }
+  };
+
+  const currentStatus = history?.status || 'IMPORTED';
 
   return (
     <AdminLayout>
@@ -62,13 +86,50 @@ function AdminCandidateDetailPage() {
         <Typography variant="body2" color="text.primary">{candidateName}</Typography>
       </Breadcrumbs>
 
-      <Typography variant="h5" sx={{ mb: 1 }}>{candidateName}</Typography>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-        Workflow: {getCandidateWorkflowLabel('IMPORTED')} · {getCandidateWorkflowHint('IMPORTED')}
-      </Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
+        <Box>
+          <Typography variant="h5" sx={{ mb: 0.5 }}>{candidateName}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            Workflow: {getCandidateWorkflowLabel(currentStatus)} · {getCandidateWorkflowHint(currentStatus)}
+          </Typography>
+          {history?.rounds?.some((r) => r.score != null) && (
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+              {history.rounds
+                .filter((r) => r.score != null)
+                .map((r) => (
+                  <Chip
+                    key={r.roundId}
+                    size="small"
+                    variant="outlined"
+                    color={r.outcome === 'PASSED' ? 'success' : r.outcome === 'BELOW_CUTOFF' || r.outcome === 'FAILED' ? 'error' : 'info'}
+                    label={`${r.roundName}: ${r.score}% (${r.outcome})`}
+                  />
+                ))}
+            </Stack>
+          )}
+        </Box>
+        {currentStatus === 'REJECTED' && hiringDriveId && (
+          <Button
+            variant="outlined"
+            color="warning"
+            size="small"
+            startIcon={<Restore fontSize="small" />}
+            disabled={reopening}
+            onClick={handleReopen}
+          >
+            {reopening ? 'Reopening...' : 'Reopen Candidate'}
+          </Button>
+        )}
+      </Box>
+      {actionMessage && (
+        <Alert severity="info" sx={{ mb: 2 }} onClose={() => setActionMessage('')}>
+          {actionMessage}
+        </Alert>
+      )}
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}>
-        <Tab label="Resume Profile" />
+        <Tab label="Resume Profile & ATS" />
+        <Tab label="Round History" />
         <Tab label="Session Questions" />
       </Tabs>
 
@@ -225,8 +286,67 @@ function AdminCandidateDetailPage() {
         )}
       </TabPanel>
 
-      {/* ── Tab 1: Session Questions ── */}
+      {/* ── Tab 1: Round-by-Round Score & Failure History ── */}
       <TabPanel value={tab} index={1}>
+        {history ? (
+          <Card variant="outlined">
+            <CardHeader
+              title="Round-by-Round Score & Outcome History"
+              subheader={`Status: ${history.status}${history.atsScore != null ? ` · ATS Score: ${history.atsScore}%` : ''}${history.eliminatedRoundName ? ` · Eliminated in: ${history.eliminatedRoundName}` : ''}`}
+              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+            />
+            <Divider />
+            <CardContent>
+              {history.rounds?.length > 0 ? (
+                <Stack spacing={1.5}>
+                  {history.rounds.map((r) => (
+                    <Box
+                      key={r.roundId}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2,
+                        border: '1px solid #e4e4e7',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 1,
+                      }}
+                    >
+                      <Box>
+                        <Typography fontWeight={600}>
+                          {r.roundOrder}. {r.roundName} ({r.roundType} · {r.deliveryMode})
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Cutoff: {r.cutoffScore ?? 0}% · Score: {r.score != null ? `${r.score}%` : 'Not scored yet'}
+                        </Typography>
+                      </Box>
+                      <Chip
+                        label={r.outcome}
+                        size="small"
+                        color={
+                          r.outcome === 'PASSED'
+                            ? 'success'
+                            : r.outcome === 'FAILED' || r.outcome === 'BELOW_CUTOFF'
+                            ? 'error'
+                            : 'default'
+                        }
+                      />
+                    </Box>
+                  ))}
+                </Stack>
+              ) : (
+                <Typography variant="body2" color="text.secondary">No rounds configured for this drive.</Typography>
+              )}
+            </CardContent>
+          </Card>
+        ) : (
+          <Alert severity="info">Open this candidate from a hiring drive to view full round-by-round history.</Alert>
+        )}
+      </TabPanel>
+
+      {/* ── Tab 2: Session Questions ── */}
+      <TabPanel value={tab} index={2}>
         <Alert severity="info" sx={{ mb: 2 }}>
           Questions are generated when the interviewer starts an interview session for this candidate.
         </Alert>

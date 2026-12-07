@@ -427,16 +427,55 @@ function PublicApplyPage() {
               <Typography variant="h5" fontWeight={700} gutterBottom>
                 {drive.postTitle || drive.title}
               </Typography>
-              {(drive.postSummary || drive.jobDescription) && (
+              {(drive.location || drive.experienceRange || drive.salaryRange) && (
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+                  {drive.location && <Chip label={`Location: ${drive.location}`} size="small" variant="outlined" />}
+                  {drive.experienceRange && <Chip label={`Experience: ${drive.experienceRange}`} size="small" variant="outlined" />}
+                  {drive.salaryRange && <Chip label={`Salary: ${drive.salaryRange}`} size="small" color="success" variant="outlined" />}
+                </Stack>
+              )}
+              {(drive.postSummary || drive.jobDescription || drive.description) && (
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2, whiteSpace: 'pre-line' }}>
-                  {drive.postSummary || drive.jobDescription}
+                  {drive.postSummary || drive.jobDescription || drive.description}
                 </Typography>
               )}
+              {drive.jobDescription && drive.postSummary && drive.jobDescription !== drive.postSummary && (
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" fontWeight={700} gutterBottom>Role Overview</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+                    {drive.jobDescription}
+                  </Typography>
+                </Box>
+              )}
+              {drive.keyResponsibilities && (
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" fontWeight={700} gutterBottom>Key Responsibilities</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+                    {drive.keyResponsibilities}
+                  </Typography>
+                </Box>
+              )}
+              {drive.qualifications && (
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" fontWeight={700} gutterBottom>Qualifications &amp; Eligibility</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+                    {drive.qualifications}
+                  </Typography>
+                </Box>
+              )}
               {drive.requiredSkills && (
-                <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 3 }}>
+                <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 2 }}>
                   {drive.requiredSkills.split(',').map((s) => s.trim()).filter(Boolean).map((skill) => (
                     <Chip key={skill} label={skill} size="small" variant="outlined" />
                   ))}
+                </Box>
+              )}
+              {drive.otherDetails && (
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" fontWeight={700} gutterBottom>Other Details &amp; Benefits</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+                    {drive.otherDetails}
+                  </Typography>
                 </Box>
               )}
 

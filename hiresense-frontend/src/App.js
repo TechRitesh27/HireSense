@@ -4,6 +4,7 @@ import { ThemeProvider, CssBaseline, Box, CircularProgress } from '@mui/material
 
 import theme from './theme/theme';
 import { AuthProvider } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
 import ProtectedRoute from './routes/ProtectedRoute';
 
 // Auth
@@ -19,6 +20,7 @@ const LandingPage = React.lazy(() => import('./pages/LandingPage'));
 const RegisterPage = React.lazy(() => import('./pages/auth/RegisterPage'));
 const PublicApplyPage = React.lazy(() => import('./pages/public/PublicApplyPage'));
 const ActivateAccountPage = React.lazy(() => import('./pages/auth/ActivateAccountPage'));
+const ResetPasswordPage = React.lazy(() => import('./pages/auth/ResetPasswordPage'));
 
 // Candidate Portal
 const CandidatePortalPage = React.lazy(() => import('./pages/candidate/CandidatePortalPage'));
@@ -51,7 +53,8 @@ function App() {
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <AuthProvider>
-        <BrowserRouter>
+        <ToastProvider>
+          <BrowserRouter>
           <React.Suspense fallback={
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
               <CircularProgress />
@@ -65,6 +68,8 @@ function App() {
               <Route path="/setup" element={<SetupPage />} />
               <Route path="/oauth-callback" element={<OAuthCallbackPage />} />
               <Route path="/activate-account" element={<ActivateAccountPage />} />
+              <Route path="/forgot-password" element={<ResetPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/apply/:slug" element={<PublicApplyPage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
@@ -211,6 +216,7 @@ function App() {
             </Routes>
           </React.Suspense>
         </BrowserRouter>
+        </ToastProvider>
       </AuthProvider>
     </ThemeProvider>
   );

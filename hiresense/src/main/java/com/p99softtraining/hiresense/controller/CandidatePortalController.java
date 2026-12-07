@@ -268,11 +268,17 @@ public class CandidatePortalController {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Candidate c : applications) {
             HiringDrive drive = c.getHiringDrive();
-            List<InterviewRound> rounds = roundRepository.findByHiringDriveIdOrderByCreatedAtAsc(drive.getId());
+            List<InterviewRound> rounds = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(drive.getId());
+            int minOrder = rounds.stream().mapToInt(InterviewRound::getRoundOrder).min().orElse(1);
+            int maxAllowedOrder = c.getCurrentRound() != null ? c.getCurrentRound().getRoundOrder() : minOrder;
 
             List<Map<String, Object>> assessments = new ArrayList<>();
             List<Map<String, Object>> roundSchedules = new ArrayList<>();
             for (InterviewRound r : rounds) {
+                boolean eligible = c.getStatus() != com.p99softtraining.hiresense.enums.CandidateStatus.REJECTED
+                        && r.getRoundOrder() <= maxAllowedOrder;
+                if (!eligible) continue;
+
                 Map<String, Object> rMap = new LinkedHashMap<>();
                 rMap.put("roundId", r.getId());
                 rMap.put("name", r.getName());
@@ -292,13 +298,18 @@ public class CandidatePortalController {
                 assessmentRepository.findByInterviewRoundId(r.getId()).ifPresent(a -> {
                     Optional<AssessmentSubmission> sub = submissionRepository
                             .findByRoundAssessmentIdAndCandidateId(a.getId(), c.getId());
+                    int duration = a.getDurationMinutes() != null ? a.getDurationMinutes() : 30;
+                    String windowStatus = resolveWindowStatus(r, duration);
                     Map<String, Object> aMap = new LinkedHashMap<>();
                     aMap.put("roundId", r.getId());
                     aMap.put("roundName", r.getName());
+                    aMap.put("roundType", r.getRoundType() != null ? r.getRoundType().name() : null);
                     aMap.put("title", a.getTitle());
-                    aMap.put("durationMinutes", a.getDurationMinutes());
+                    aMap.put("durationMinutes", duration);
+                    aMap.put("scheduledAt", r.getScheduledAt());
+                    aMap.put("windowEndAt", r.getScheduledAt() != null ? r.getScheduledAt().plusMinutes(duration) : null);
+                    aMap.put("windowStatus", windowStatus);
                     aMap.put("submitted", sub.isPresent());
-                    aMap.put("mcqScore", sub.map(AssessmentSubmission::getMcqScore).orElse(null));
                     assessments.add(aMap);
                 });
             }
@@ -340,6 +351,10 @@ public class CandidatePortalController {
                         .publicSlug(d.getPublicSlug())
                         .postTitle(d.getPostTitle() != null && !d.getPostTitle().isBlank() ? d.getPostTitle() : d.getTitle())
                         .postSummary(d.getPostSummary())
+                        .location(d.getLocation())
+                        .employmentType(d.getEmploymentType())
+                        .experienceRange(d.getExperienceRange())
+                        .salaryRange(d.getSalaryRange())
                         .alreadyApplied(appliedDriveIds.contains(d.getId()))
                         .build())
                 .toList();
@@ -354,7 +369,39 @@ public class CandidatePortalController {
         RoundAssessment assessment = assessmentRepository.findByInterviewRoundId(roundId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
 
-        Candidate candidate = resolveCandidateForDrive(user.getEmail(), assessment.getInterviewRound().getHiringDrive().getId());
+        InterviewRound round = assessment.getInterviewRound();
+        Candidate candidate = resolveCandidateForDrive(user.getEmail(), round.getHiringDrive().getId());
+        ensureEligibleForRound(candidate, round);
+
+        boolean alreadySubmitted = submissionRepository.existsByRoundAssessmentIdAndCandidateId(
+                assessment.getId(), candidate.getId());
+        int duration = assessment.getDurationMinutes() != null ? assessment.getDurationMinutes() : 30;
+        String windowStatus = resolveWindowStatus(round, duration);
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("assessmentId", assessment.getId());
+        resp.put("roundId", roundId);
+        resp.put("roundName", round.getName());
+        resp.put("roundType", round.getRoundType() != null ? round.getRoundType().name() : null);
+        resp.put("title", assessment.getTitle());
+        resp.put("durationMinutes", duration);
+        resp.put("scheduledAt", round.getScheduledAt());
+        resp.put("windowEndAt", round.getScheduledAt() != null ? round.getScheduledAt().plusMinutes(duration) : null);
+        resp.put("windowStatus", windowStatus);
+        resp.put("alreadySubmitted", alreadySubmitted);
+
+        if (!"OPEN".equals(windowStatus) || alreadySubmitted) {
+            resp.put("mcqs", List.of());
+            resp.put("codingChallenge", null);
+            resp.put("remainingSeconds", 0L);
+            return ResponseEntity.ok(resp);
+        }
+
+        long remainingSeconds = duration * 60L;
+        if (round.getScheduledAt() != null) {
+            LocalDateTime end = round.getScheduledAt().plusMinutes(duration);
+            remainingSeconds = Math.max(0L, java.time.temporal.ChronoUnit.SECONDS.between(LocalDateTime.now(), end));
+        }
 
         SaveAssessmentRequest parsed = objectMapper.readValue(assessment.getQuestionsJson(), SaveAssessmentRequest.class);
         List<Map<String, Object>> sanitizedMcqs = parsed.getMcqs() == null ? List.of() :
@@ -366,18 +413,19 @@ public class CandidatePortalController {
                     return m;
                 }).toList();
 
-        boolean alreadySubmitted = submissionRepository.existsByRoundAssessmentIdAndCandidateId(
-                assessment.getId(), candidate.getId());
-
-        Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("assessmentId", assessment.getId());
-        resp.put("roundId", roundId);
-        resp.put("roundName", assessment.getInterviewRound().getName());
-        resp.put("title", assessment.getTitle());
-        resp.put("durationMinutes", assessment.getDurationMinutes());
+        boolean isPureMcqRound = round.getRoundType() == com.p99softtraining.hiresense.enums.RoundType.ASSESSMENT;
+        List<SaveAssessmentRequest.CodingChallenge> challenges = new ArrayList<>();
+        if (!isPureMcqRound) {
+            if (parsed.getCodingChallenges() != null && !parsed.getCodingChallenges().isEmpty()) {
+                challenges.addAll(parsed.getCodingChallenges());
+            } else if (parsed.getCodingChallenge() != null) {
+                challenges.add(parsed.getCodingChallenge());
+            }
+        }
         resp.put("mcqs", sanitizedMcqs);
-        resp.put("codingChallenge", parsed.getCodingChallenge());
-        resp.put("alreadySubmitted", alreadySubmitted);
+        resp.put("codingChallenge", challenges.isEmpty() ? null : challenges.get(0));
+        resp.put("codingChallenges", challenges);
+        resp.put("remainingSeconds", remainingSeconds);
         return ResponseEntity.ok(resp);
     }
 
@@ -394,9 +442,23 @@ public class CandidatePortalController {
 
         InterviewRound round = assessment.getInterviewRound();
         Candidate candidate = resolveCandidateForDrive(user.getEmail(), round.getHiringDrive().getId());
+        ensureEligibleForRound(candidate, round);
 
         if (submissionRepository.existsByRoundAssessmentIdAndCandidateId(assessment.getId(), candidate.getId())) {
             throw new ResourceAlreadyExistsException("You have already submitted this assessment.");
+        }
+
+        int duration = assessment.getDurationMinutes() != null ? assessment.getDurationMinutes() : 30;
+        if (round.getScheduledAt() != null) {
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime start = round.getScheduledAt();
+            LocalDateTime endWithGrace = start.plusMinutes(duration).plusSeconds(60);
+            if (now.isBefore(start)) {
+                throw new IllegalStateException("This assessment is not open yet. Scheduled start: " + start);
+            }
+            if (now.isAfter(endWithGrace)) {
+                throw new IllegalStateException("The time slot for this assessment has ended.");
+            }
         }
 
         SaveAssessmentRequest parsed = objectMapper.readValue(assessment.getQuestionsJson(), SaveAssessmentRequest.class);
@@ -412,11 +474,24 @@ public class CandidatePortalController {
         }
         double mcqScore = mcqs.isEmpty() ? 0.0 : Math.round((correct * 100.0 / mcqs.size()) * 100.0) / 100.0;
 
+        String combinedCode = request.getCodeSubmission();
+        if (request.getCodeSubmissions() != null && !request.getCodeSubmissions().isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            request.getCodeSubmissions().forEach((k, v) -> {
+                if (v != null && !v.isBlank()) {
+                    sb.append("// === ").append(k).append(" ===\n").append(v).append("\n\n");
+                }
+            });
+            if (!sb.isEmpty()) {
+                combinedCode = sb.toString().trim();
+            }
+        }
+
         AssessmentSubmission submission = new AssessmentSubmission();
         submission.setRoundAssessment(assessment);
         submission.setCandidate(candidate);
         submission.setAnswersJson(objectMapper.writeValueAsString(answers));
-        submission.setCodeSubmission(request.getCodeSubmission());
+        submission.setCodeSubmission(combinedCode);
         submission.setCodingLanguage(request.getCodingLanguage());
         submission.setMcqScore(mcqScore);
         submission.setSubmittedAt(LocalDateTime.now());
@@ -433,15 +508,42 @@ public class CandidatePortalController {
                     r.setInterviewRound(round);
                     return r;
                 });
+        boolean passedCutoff = round.getCutoffScore() == null || mcqScore >= round.getCutoffScore();
         evalResult.setTotalScore(mcqScore);
+        evalResult.setShortlisted(passedCutoff);
         evaluationResultRepository.save(evalResult);
 
+        // Advance candidate status to INTERVIEW_COMPLETED and ensure currentRound is set
+        if (candidate.getStatus() != com.p99softtraining.hiresense.enums.CandidateStatus.SELECTED
+                && candidate.getStatus() != com.p99softtraining.hiresense.enums.CandidateStatus.REJECTED) {
+            candidate.setStatus(com.p99softtraining.hiresense.enums.CandidateStatus.INTERVIEW_COMPLETED);
+            if (candidate.getCurrentRound() == null
+                    || candidate.getCurrentRound().getRoundOrder() < round.getRoundOrder()) {
+                candidate.setCurrentRound(round);
+            }
+            candidateRepository.save(candidate);
+        }
+
         return ResponseEntity.ok(Map.of(
-                "mcqScore", mcqScore,
-                "correctCount", correct,
-                "totalMcqs", mcqs.size(),
-                "message", "Assessment submitted successfully."
+                "submitted", true,
+                "message", "Assessment submitted successfully. Results will be reviewed by the hiring team."
         ));
+    }
+
+    private String resolveWindowStatus(InterviewRound round, int durationMinutes) {
+        if (round.getScheduledAt() == null) {
+            return "OPEN";
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime start = round.getScheduledAt();
+        LocalDateTime end = start.plusMinutes(durationMinutes);
+        if (now.isBefore(start)) {
+            return "UPCOMING";
+        }
+        if (now.isAfter(end)) {
+            return "CLOSED";
+        }
+        return "OPEN";
     }
 
     private Candidate resolveCandidateForDrive(String email, UUID driveId) {
@@ -450,5 +552,20 @@ public class CandidatePortalController {
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "You have not applied to this hiring drive with email " + email));
+    }
+
+    private void ensureEligibleForRound(Candidate candidate, InterviewRound round) {
+        if (candidate.getStatus() == com.p99softtraining.hiresense.enums.CandidateStatus.REJECTED) {
+            throw new IllegalStateException("Your application was not shortlisted for further rounds.");
+        }
+        List<InterviewRound> rounds = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(
+                round.getHiringDrive().getId());
+        int minOrder = rounds.stream().mapToInt(InterviewRound::getRoundOrder).min().orElse(1);
+        int maxAllowedOrder = candidate.getCurrentRound() != null
+                ? candidate.getCurrentRound().getRoundOrder()
+                : minOrder;
+        if (round.getRoundOrder() > maxAllowedOrder) {
+            throw new IllegalStateException("This round is locked until you are shortlisted from the previous round.");
+        }
     }
 }

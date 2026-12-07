@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   Box, Typography, Button, Card, CardContent, CardActions,
   Chip, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, MenuItem, Grid, CircularProgress, Alert, Stack,
+  TextField, MenuItem, Grid, CircularProgress, Stack,
   IconButton, FormControlLabel, Checkbox, Divider,
 } from '@mui/material';
 import { Add, ArrowForward, Campaign, DeleteOutline } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import { ToastBridge } from '../../context/ToastContext';
 import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateHiringDrivePost } from '../../api/hiringDriveApi';
 
 const STATUS_COLORS = {
@@ -40,6 +41,11 @@ function AdminHiringDrivesPage() {
     postTitle: '',
     location: '',
     employmentType: 'Full-Time',
+    experienceRange: '',
+    salaryRange: '',
+    keyResponsibilities: '',
+    qualifications: '',
+    otherDetails: '',
     postSummary: '',
     customFields: [],
   });
@@ -101,6 +107,11 @@ function AdminHiringDrivesPage() {
       postTitle: drive.postTitle || drive.title || '',
       location: drive.location || '',
       employmentType: drive.employmentType || 'Full-Time',
+      experienceRange: drive.experienceRange || '',
+      salaryRange: drive.salaryRange || '',
+      keyResponsibilities: drive.keyResponsibilities || '',
+      qualifications: drive.qualifications || '',
+      otherDetails: drive.otherDetails || '',
       postSummary: drive.postSummary || drive.description || '',
       customFields: drive.customFields || [],
     });
@@ -155,8 +166,12 @@ function AdminHiringDrivesPage() {
         </Button>
       </Box>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
-      {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
+      <ToastBridge
+        error={error}
+        success={success}
+        onClearError={() => setError('')}
+        onClearSuccess={() => setSuccess('')}
+      />
 
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}>
@@ -333,13 +348,56 @@ function AdminHiringDrivesPage() {
                     {...register('employmentType')}
                   />
                 </Stack>
+                <Stack direction="row" spacing={1.5}>
+                  <TextField
+                    label="Experience Range"
+                    fullWidth
+                    size="small"
+                    placeholder="e.g. 0-2 years / 2-5 years"
+                    {...register('experienceRange')}
+                  />
+                  <TextField
+                    label="Salary Range"
+                    fullWidth
+                    size="small"
+                    placeholder="e.g. ₹8 LPA - ₹14 LPA"
+                    {...register('salaryRange')}
+                  />
+                </Stack>
                 <TextField
                   label="Public Post Summary"
                   fullWidth
                   size="small"
                   multiline
-                  rows={2}
+                  rows={3}
                   {...register('postSummary')}
+                />
+                <TextField
+                  label="Key Responsibilities"
+                  fullWidth
+                  size="small"
+                  multiline
+                  rows={3}
+                  placeholder="• Design and build scalable APIs..."
+                  {...register('keyResponsibilities')}
+                />
+                <TextField
+                  label="Qualifications / Eligibility"
+                  fullWidth
+                  size="small"
+                  multiline
+                  rows={2}
+                  placeholder="B.Tech/BE or equivalent, strong CS fundamentals..."
+                  {...register('qualifications')}
+                />
+                <TextField
+                  label="Other Details & Benefits"
+                  fullWidth
+                  size="small"
+                  multiline
+                  rows={2}
+                  placeholder="Health insurance, hybrid work, joining bonus..."
+                  {...register('otherDetails')}
                 />
                 <Divider />
                 <Typography variant="caption" fontWeight={600} color="text.secondary">
@@ -487,13 +545,56 @@ function AdminHiringDrivesPage() {
                 onChange={(e) => setPostForm((p) => ({ ...p, employmentType: e.target.value }))}
               />
             </Stack>
+            <Stack direction="row" spacing={1.5}>
+              <TextField
+                label="Experience Range"
+                fullWidth
+                size="small"
+                placeholder="e.g. 2 - 5 years"
+                value={postForm.experienceRange}
+                onChange={(e) => setPostForm((p) => ({ ...p, experienceRange: e.target.value }))}
+              />
+              <TextField
+                label="Salary Range"
+                fullWidth
+                size="small"
+                placeholder="e.g. ₹8 LPA - ₹14 LPA"
+                value={postForm.salaryRange}
+                onChange={(e) => setPostForm((p) => ({ ...p, salaryRange: e.target.value }))}
+              />
+            </Stack>
             <TextField
               label="Public Post Summary"
               fullWidth
               multiline
-              rows={2}
+              rows={3}
               value={postForm.postSummary}
               onChange={(e) => setPostForm((p) => ({ ...p, postSummary: e.target.value }))}
+            />
+            <TextField
+              label="Key Responsibilities"
+              fullWidth
+              multiline
+              rows={3}
+              placeholder="• Build and maintain core backend services..."
+              value={postForm.keyResponsibilities}
+              onChange={(e) => setPostForm((p) => ({ ...p, keyResponsibilities: e.target.value }))}
+            />
+            <TextField
+              label="Qualifications / Eligibility"
+              fullWidth
+              multiline
+              rows={2}
+              value={postForm.qualifications}
+              onChange={(e) => setPostForm((p) => ({ ...p, qualifications: e.target.value }))}
+            />
+            <TextField
+              label="Other Details & Benefits"
+              fullWidth
+              multiline
+              rows={2}
+              value={postForm.otherDetails}
+              onChange={(e) => setPostForm((p) => ({ ...p, otherDetails: e.target.value }))}
             />
             <Divider />
             <Typography variant="caption" fontWeight={600} color="text.secondary">

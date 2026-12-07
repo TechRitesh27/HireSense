@@ -86,7 +86,13 @@ function EducationExperienceSection({
                   )}
                 </Box>
                 <Stack spacing={1.5}>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 190px' },
+                      gap: 1.5,
+                    }}
+                  >
                     <TextField
                       size="small"
                       label="Company *"
@@ -105,15 +111,16 @@ function EducationExperienceSection({
                     />
                     <TextField
                       size="small"
-                      label="Years *"
+                      label="Years of Experience *"
+                      placeholder="e.g. 2.5"
                       type="number"
+                      fullWidth
                       inputProps={{ step: '0.5', min: 0, max: 50 }}
                       disabled={disabled}
                       value={exp.years ?? ''}
                       onChange={(e) => updateExp(idx, 'years', e.target.value)}
-                      sx={{ width: { xs: '100%', sm: 120 } }}
                     />
-                  </Stack>
+                  </Box>
                   <TextField
                     size="small"
                     label="Key Responsibilities (optional)"
@@ -177,7 +184,13 @@ function EducationExperienceSection({
                   value={edu.collegeName || ''}
                   onChange={(e) => updateEdu(idx, 'collegeName', e.target.value)}
                 />
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 180px' },
+                    gap: 1.5,
+                  }}
+                >
                   <TextField
                     size="small"
                     label="Degree (e.g. B.Tech)"
@@ -197,13 +210,15 @@ function EducationExperienceSection({
                   <TextField
                     size="small"
                     label="Graduation Year"
+                    placeholder="e.g. 2024"
                     type="number"
+                    fullWidth
+                    inputProps={{ min: 1970, max: 2035 }}
                     disabled={disabled}
                     value={edu.graduationYear ?? ''}
                     onChange={(e) => updateEdu(idx, 'graduationYear', e.target.value)}
-                    sx={{ width: { xs: '100%', sm: 150 } }}
                   />
-                </Stack>
+                </Box>
               </Stack>
             </Box>
           ))}

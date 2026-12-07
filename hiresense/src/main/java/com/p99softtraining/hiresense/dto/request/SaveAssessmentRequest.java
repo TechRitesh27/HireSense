@@ -21,6 +21,8 @@ public class SaveAssessmentRequest {
 
     private CodingChallenge codingChallenge;
 
+    private List<CodingChallenge> codingChallenges;
+
     @Getter
     @Setter
     public static class McqQuestion {
@@ -33,6 +35,7 @@ public class SaveAssessmentRequest {
     @Getter
     @Setter
     public static class CodingChallenge {
+        private String id;
         private String title;
         private String prompt;
         private String defaultLanguage;

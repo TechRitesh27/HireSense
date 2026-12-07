@@ -82,6 +82,11 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         hiringDrive.setPostSummary(request.getPostSummary());
         hiringDrive.setLocation(request.getLocation());
         hiringDrive.setEmploymentType(request.getEmploymentType());
+        hiringDrive.setExperienceRange(request.getExperienceRange());
+        hiringDrive.setSalaryRange(request.getSalaryRange());
+        hiringDrive.setKeyResponsibilities(request.getKeyResponsibilities());
+        hiringDrive.setQualifications(request.getQualifications());
+        hiringDrive.setOtherDetails(request.getOtherDetails());
         hiringDrive.setCustomFieldsJson(serializeCustomFields(request.getCustomFields()));
         hiringDrive.setStatus(HiringDriveStatus.DRAFT);
         hiringDrive.setStartDate(request.getStartDate());
@@ -170,6 +175,11 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         hiringDrive.setPostSummary(request.getPostSummary());
         hiringDrive.setLocation(request.getLocation());
         hiringDrive.setEmploymentType(request.getEmploymentType());
+        hiringDrive.setExperienceRange(request.getExperienceRange());
+        hiringDrive.setSalaryRange(request.getSalaryRange());
+        hiringDrive.setKeyResponsibilities(request.getKeyResponsibilities());
+        hiringDrive.setQualifications(request.getQualifications());
+        hiringDrive.setOtherDetails(request.getOtherDetails());
         if (request.getCustomFields() != null) {
             hiringDrive.setCustomFieldsJson(serializeCustomFields(request.getCustomFields()));
         }
@@ -336,6 +346,11 @@ public class HiringDriveServiceImpl implements HiringDriveService {
                 .postSummary(hiringDrive.getPostSummary())
                 .location(hiringDrive.getLocation())
                 .employmentType(hiringDrive.getEmploymentType())
+                .experienceRange(hiringDrive.getExperienceRange())
+                .salaryRange(hiringDrive.getSalaryRange())
+                .keyResponsibilities(hiringDrive.getKeyResponsibilities())
+                .qualifications(hiringDrive.getQualifications())
+                .otherDetails(hiringDrive.getOtherDetails())
                 .customFields(deserializeCustomFields(hiringDrive.getCustomFieldsJson()))
                 .status(hiringDrive.getStatus())
                 .startDate(hiringDrive.getStartDate())

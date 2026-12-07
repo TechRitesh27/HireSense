@@ -20,13 +20,13 @@ public class HiringDrive extends BaseEntity {
     @Column(nullable = false)
     private String title;
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String description;
 
     @Column(name = "job_description", columnDefinition = "TEXT")
     private String jobDescription;
 
-    @Column(name = "required_skills", length = 2000)
+    @Column(name = "required_skills", columnDefinition = "TEXT")
     private String requiredSkills;
 
     @Column(name = "public_slug", unique = true, length = 120)
@@ -38,7 +38,7 @@ public class HiringDrive extends BaseEntity {
     @Column(name = "post_title", length = 255)
     private String postTitle;
 
-    @Column(name = "post_summary", length = 1000)
+    @Column(name = "post_summary", columnDefinition = "TEXT")
     private String postSummary;
 
     @Column(name = "location", length = 150)
@@ -46,6 +46,21 @@ public class HiringDrive extends BaseEntity {
 
     @Column(name = "employment_type", length = 80)
     private String employmentType;
+
+    @Column(name = "experience_range", length = 120)
+    private String experienceRange;
+
+    @Column(name = "salary_range", length = 120)
+    private String salaryRange;
+
+    @Column(name = "key_responsibilities", columnDefinition = "TEXT")
+    private String keyResponsibilities;
+
+    @Column(name = "qualifications", columnDefinition = "TEXT")
+    private String qualifications;
+
+    @Column(name = "other_details", columnDefinition = "TEXT")
+    private String otherDetails;
 
     @Column(name = "custom_fields_json", columnDefinition = "TEXT")
     private String customFieldsJson;

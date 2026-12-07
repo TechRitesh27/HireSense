@@ -15,15 +15,18 @@ import java.util.*;
 @Component
 public class CandidateExcelParser implements CandidateFileParser {
 
-    private static final Map<String, List<String>> FIELD_MAPPINGS = Map.of(
-            "fullName", List.of("full name", "candidate name", "name", ""),
-            "email", List.of("email", "email address", "mail", "email id"),
-            "phone", List.of("phone", "mobile", "phone number", "contact"),
-            "collegeName", List.of("college", "college name", "university"),
-            "degree", List.of("degree", "qualification", "Higher Education"),
-            "branch", List.of("branch", "department", "specialization"),
-            "graduationYear", List.of("graduation year", "passout year", "year"),
-            "resumeUrl", List.of("resume", "resume url", "cv link")
+    private static final Map<String, List<String>> FIELD_MAPPINGS = Map.ofEntries(
+            Map.entry("fullName", List.of("full name", "fullname", "candidate name", "name")),
+            Map.entry("firstName", List.of("first name", "firstname", "fname", "given name")),
+            Map.entry("middleName", List.of("middle name", "middlename", "mname")),
+            Map.entry("lastName", List.of("last name", "lastname", "lname", "surname", "family name")),
+            Map.entry("email", List.of("email", "email address", "mail", "email id")),
+            Map.entry("phone", List.of("phone", "mobile", "phone number", "contact", "mobile number")),
+            Map.entry("collegeName", List.of("college", "college name", "university")),
+            Map.entry("degree", List.of("degree", "qualification", "higher education")),
+            Map.entry("branch", List.of("branch", "department", "specialization")),
+            Map.entry("graduationYear", List.of("graduation year", "passout year", "year")),
+            Map.entry("resumeUrl", List.of("resume", "resume url", "resume link", "cv", "cv url", "cv link", "resume file", "drive link"))
     );
 
     @Override
@@ -86,8 +89,12 @@ public class CandidateExcelParser implements CandidateFileParser {
                 }
             }
 
-            List<String> requiredFields = List.of("fullName", "email", "phone");
-            for (String field : requiredFields) {
+            boolean hasNameColumn = resolvedColumns.containsKey("fullName")
+                    || resolvedColumns.containsKey("firstName");
+            if (!hasNameColumn) {
+                missingFields.add("fullName");
+            }
+            for (String field : List.of("email", "phone")) {
                 if (!resolvedColumns.containsKey(field)) {
                     missingFields.add(field);
                 }
@@ -110,8 +117,18 @@ public class CandidateExcelParser implements CandidateFileParser {
 
                 try {
                     CreateCandidateRequest request = new CreateCandidateRequest();
-                    
-                    request.setFullName(getCellValue(getCellByFieldName(row, resolvedColumns, "fullName")));
+
+                    String fullName = getCellValue(getCellByFieldName(row, resolvedColumns, "fullName"));
+                    if (fullName.isBlank()) {
+                        String first = getCellValue(getCellByFieldName(row, resolvedColumns, "firstName"));
+                        String middle = getCellValue(getCellByFieldName(row, resolvedColumns, "middleName"));
+                        String last = getCellValue(getCellByFieldName(row, resolvedColumns, "lastName"));
+                        fullName = java.util.stream.Stream.of(first, middle, last)
+                                .filter(s -> s != null && !s.isBlank())
+                                .map(String::trim)
+                                .collect(java.util.stream.Collectors.joining(" "));
+                    }
+                    request.setFullName(fullName);
                     request.setEmail(getCellValue(getCellByFieldName(row, resolvedColumns, "email")));
                     request.setPhone(getCellValue(getCellByFieldName(row, resolvedColumns, "phone")));
                     request.setCollegeName(getCellValue(getCellByFieldName(row, resolvedColumns, "collegeName")));

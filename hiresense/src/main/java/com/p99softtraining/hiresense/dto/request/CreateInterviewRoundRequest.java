@@ -1,5 +1,6 @@
 package com.p99softtraining.hiresense.dto.request;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.p99softtraining.hiresense.enums.DeliveryMode;
 import com.p99softtraining.hiresense.enums.RoundType;
 import jakarta.validation.constraints.NotBlank;
@@ -31,7 +32,11 @@ public class CreateInterviewRoundRequest {
 
     private Boolean requiresCodingScreen;
 
+    @JsonProperty("isGroupRound")
     private Boolean isGroupRound;
+
+    @JsonProperty("isElimination")
+    private Boolean isElimination;
 
     private String meetingLink;
 

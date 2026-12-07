@@ -11,7 +11,9 @@ import com.p99softtraining.hiresense.mapper.CandidateMapper;
 import com.p99softtraining.hiresense.parser.CandidateFileParser;
 import com.p99softtraining.hiresense.repository.CandidateProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
+import com.p99softtraining.hiresense.repository.EvaluationResultRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
+import com.p99softtraining.hiresense.repository.InterviewRoundRepository;
 import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.SecurityService;
@@ -39,6 +41,10 @@ class CandidateServiceImplTest {
     @Mock
     private HiringDriveRepository hiringDriveRepository;
     @Mock
+    private InterviewRoundRepository roundRepository;
+    @Mock
+    private EvaluationResultRepository evaluationResultRepository;
+    @Mock
     private SecurityService securityService;
     @Mock
     private EmailQueueService emailQueueService;
@@ -59,6 +65,8 @@ class CandidateServiceImplTest {
                 candidateRepository,
                 profileRepository,
                 hiringDriveRepository,
+                roundRepository,
+                evaluationResultRepository,
                 securityService,
                 emailQueueService,
                 resumeIntelligenceService,

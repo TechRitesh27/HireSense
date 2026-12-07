@@ -8,6 +8,7 @@ import com.p99softtraining.hiresense.entity.Candidate;
 import com.p99softtraining.hiresense.entity.CandidateProfile;
 import com.p99softtraining.hiresense.entity.CandidateProject;
 import com.p99softtraining.hiresense.entity.Company;
+import com.p99softtraining.hiresense.entity.HiringDrive;
 import com.p99softtraining.hiresense.enums.ProfileStatus;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.exception.ResumeTextExtractionException;
@@ -28,9 +29,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -142,9 +149,8 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
             }
             profile.setSecondarySkills(secondarySkillsStr);
 
-            // Compute deterministic JD Match Score if drive has requiredSkills
-            computeJdMatch(profile, candidate.getHiringDrive().getRequiredSkills(),
-                    result.primarySkills(), result.secondarySkills());
+            // Compute weighted multi-factor ATS / JD Match Score
+            computeJdMatch(profile, candidate, candidate.getHiringDrive(), text, result);
 
             profile.setStatus(ProfileStatus.PARSED);
             profile.setParsedAt(LocalDateTime.now());
@@ -263,33 +269,242 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
                 .toList();
     }
 
+    private static final Map<String, String> SKILL_SYNONYMS = Map.ofEntries(
+            Map.entry("reactjs", "react"),
+            Map.entry("react.js", "react"),
+            Map.entry("react js", "react"),
+            Map.entry("nodejs", "node.js"),
+            Map.entry("node js", "node.js"),
+            Map.entry("postgres", "postgresql"),
+            Map.entry("js", "javascript"),
+            Map.entry("ts", "typescript"),
+            Map.entry("py", "python"),
+            Map.entry("springboot", "spring boot"),
+            Map.entry("k8s", "kubernetes"),
+            Map.entry("mongo", "mongodb"),
+            Map.entry("oops", "oop"),
+            Map.entry("object oriented programming", "oop"),
+            Map.entry("nextjs", "next.js"),
+            Map.entry("vuejs", "vue"),
+            Map.entry("vue.js", "vue"),
+            Map.entry("angularjs", "angular"),
+            Map.entry("angular.js", "angular"),
+            Map.entry("tailwindcss", "tailwind"),
+            Map.entry("tailwind css", "tailwind"),
+            Map.entry("cpp", "c++"),
+            Map.entry("csharp", "c#"),
+            Map.entry("dotnet", ".net"),
+            Map.entry("amazon web services", "aws"),
+            Map.entry("google cloud", "gcp"),
+            Map.entry("google cloud platform", "gcp"),
+            Map.entry("restful", "rest api"),
+            Map.entry("restful api", "rest api"),
+            Map.entry("rest", "rest api")
+    );
+
+    private static final Set<String> JD_STOP_WORDS = Set.of(
+            "the", "and", "for", "with", "that", "this", "from", "are", "will", "have", "has",
+            "you", "your", "our", "all", "can", "able", "work", "working", "team", "experience",
+            "years", "year", "role", "position", "candidate", "must", "should", "preferred",
+            "required", "skills", "knowledge", "understanding", "strong", "good", "excellent",
+            "using", "build", "develop", "developing", "design", "ensure", "etc", "including",
+            "plus", "about", "into", "more", "than", "well", "such", "other", "who", "what",
+            "when", "where", "which", "their", "they", "them", "been", "being", "both", "each",
+            "every", "high", "level", "ability", "looking", "join", "company", "not", "but"
+    );
+
+    private static final Pattern TOKEN_PATTERN = Pattern.compile("[a-zA-Z0-9+#.]{2,}");
+    private static final Pattern NUMBER_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)");
+
     private void computeJdMatch(
             CandidateProfile profile,
-            String requiredSkillsCsv,
-            List<String> primarySkills,
-            List<String> secondarySkills
+            Candidate candidate,
+            HiringDrive drive,
+            String resumeText,
+            ResumeExtractionResult result
     ) {
-        List<String> required = splitCsv(requiredSkillsCsv);
-        if (required.isEmpty()) {
+        if (drive == null) {
             return;
         }
-        java.util.Set<String> candidateSkillsLower = new java.util.HashSet<>();
-        if (primarySkills != null) primarySkills.forEach(s -> candidateSkillsLower.add(s.trim().toLowerCase()));
-        if (secondarySkills != null) secondarySkills.forEach(s -> candidateSkillsLower.add(s.trim().toLowerCase()));
 
-        List<String> matched = new java.util.ArrayList<>();
-        List<String> missing = new java.util.ArrayList<>();
-        for (String req : required) {
-            String reqLower = req.toLowerCase();
-            boolean found = candidateSkillsLower.stream()
-                    .anyMatch(cs -> cs.equals(reqLower) || cs.contains(reqLower) || reqLower.contains(cs));
-            if (found) matched.add(req);
-            else missing.add(req);
+        double weightedSum = 0.0;
+        double activeWeight = 0.0;
+        String resumeTextLower = resumeText != null ? resumeText.toLowerCase() : "";
+
+        // 1. Required Skills Match (55% weight)
+        List<String> required = splitCsv(drive.getRequiredSkills());
+        if (!required.isEmpty()) {
+            Set<String> primaryNormalized = normalizeSkillSet(result.primarySkills());
+            Set<String> secondaryNormalized = normalizeSkillSet(result.secondarySkills());
+
+            List<String> matched = new ArrayList<>();
+            List<String> missing = new ArrayList<>();
+            double skillPoints = 0.0;
+
+            for (String req : required) {
+                Set<String> variants = getSkillVariants(req);
+                boolean inPrimary = variants.stream().anyMatch(primaryNormalized::contains);
+                boolean inSecondary = !inPrimary && variants.stream().anyMatch(secondaryNormalized::contains);
+                boolean inRawText = !inPrimary && !inSecondary && matchesAnyVariantInText(variants, resumeTextLower);
+
+                if (inPrimary) {
+                    matched.add(req);
+                    skillPoints += 1.0;
+                } else if (inSecondary || inRawText) {
+                    matched.add(req);
+                    skillPoints += 0.85;
+                } else {
+                    missing.add(req);
+                }
+            }
+
+            double skillsScore = Math.min(100.0, (skillPoints / required.size()) * 100.0);
+            weightedSum += skillsScore * 0.55;
+            activeWeight += 0.55;
+
+            profile.setMatchedSkills(truncate(String.join(", ", matched), 2000));
+            profile.setMissingSkills(truncate(String.join(", ", missing), 2000));
         }
-        int score = (int) Math.round((matched.size() * 100.0) / required.size());
-        profile.setJdMatchScore(score);
-        profile.setMatchedSkills(truncate(String.join(", ", matched), 2000));
-        profile.setMissingSkills(truncate(String.join(", ", missing), 2000));
+
+        // 2. JD, Responsibilities & Qualifications Keyword Relevance (20% weight)
+        String jdCombined = String.join(" ",
+                drive.getJobDescription() != null ? drive.getJobDescription() : "",
+                drive.getPostSummary() != null ? drive.getPostSummary() : "",
+                drive.getKeyResponsibilities() != null ? drive.getKeyResponsibilities() : "",
+                drive.getQualifications() != null ? drive.getQualifications() : ""
+        ).trim();
+
+        if (!jdCombined.isEmpty()) {
+            Set<String> jdKeywords = extractKeywords(jdCombined, 3);
+            if (!jdKeywords.isEmpty()) {
+                Set<String> resumeTokens = extractTokens(resumeTextLower);
+                long matchedKeywords = jdKeywords.stream()
+                        .filter(kw -> resumeTokens.contains(kw) || resumeTextLower.contains(kw))
+                        .count();
+                // Matching 65% of unique JD keywords represents a strong 100% JD alignment
+                double jdScore = Math.min(100.0, (matchedKeywords / (jdKeywords.size() * 0.65)) * 100.0);
+                weightedSum += jdScore * 0.20;
+                activeWeight += 0.20;
+            }
+        }
+
+        // 3. Experience Range Fit (15% weight)
+        if (drive.getExperienceRange() != null && !drive.getExperienceRange().isBlank()) {
+            double expScore = computeExperienceFit(drive.getExperienceRange(), candidate.getExperienceYears());
+            weightedSum += expScore * 0.15;
+            activeWeight += 0.15;
+        }
+
+        // 4. Project & Profile Depth (10% weight)
+        int projectCount = result.projects() != null ? result.projects().size() : 0;
+        int primaryCount = result.primarySkills() != null ? result.primarySkills().size() : 0;
+        double projectPoints = Math.min(60.0, projectCount * 20.0);
+        double skillDepthPoints = Math.min(40.0, primaryCount * 8.0);
+        double depthScore = projectPoints + skillDepthPoints;
+        weightedSum += depthScore * 0.10;
+        activeWeight += 0.10;
+
+        if (activeWeight > 0) {
+            int finalScore = (int) Math.min(100L, Math.max(0L, Math.round(weightedSum / activeWeight)));
+            profile.setJdMatchScore(finalScore);
+        }
+    }
+
+    private Set<String> normalizeSkillSet(List<String> skills) {
+        Set<String> normalized = new HashSet<>();
+        if (skills == null) {
+            return normalized;
+        }
+        for (String skill : skills) {
+            if (skill != null && !skill.isBlank()) {
+                String lower = skill.trim().toLowerCase();
+                normalized.add(lower);
+                normalized.add(SKILL_SYNONYMS.getOrDefault(lower, lower));
+            }
+        }
+        return normalized;
+    }
+
+    private Set<String> getSkillVariants(String skill) {
+        String lower = skill.trim().toLowerCase();
+        String canonical = SKILL_SYNONYMS.getOrDefault(lower, lower);
+        Set<String> variants = new HashSet<>();
+        variants.add(lower);
+        variants.add(canonical);
+        for (Map.Entry<String, String> entry : SKILL_SYNONYMS.entrySet()) {
+            if (entry.getValue().equals(canonical)) {
+                variants.add(entry.getKey());
+            }
+        }
+        return variants;
+    }
+
+    private boolean matchesAnyVariantInText(Set<String> variants, String textLower) {
+        if (textLower.isEmpty()) {
+            return false;
+        }
+        for (String variant : variants) {
+            Pattern boundaryPattern = Pattern.compile(
+                    "(?<![a-zA-Z0-9])" + Pattern.quote(variant) + "(?![a-zA-Z0-9])");
+            if (boundaryPattern.matcher(textLower).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Set<String> extractKeywords(String text, int minLength) {
+        Set<String> keywords = new HashSet<>();
+        Matcher matcher = TOKEN_PATTERN.matcher(text.toLowerCase());
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (token.length() >= minLength && !JD_STOP_WORDS.contains(token)) {
+                keywords.add(token);
+            }
+        }
+        return keywords;
+    }
+
+    private Set<String> extractTokens(String textLower) {
+        Set<String> tokens = new HashSet<>();
+        Matcher matcher = TOKEN_PATTERN.matcher(textLower);
+        while (matcher.find()) {
+            tokens.add(matcher.group());
+        }
+        return tokens;
+    }
+
+    private double computeExperienceFit(String experienceRange, Double candidateYears) {
+        double candExp = candidateYears != null ? candidateYears : 0.0;
+        String rangeLower = experienceRange.toLowerCase();
+        List<Double> numbers = new ArrayList<>();
+        Matcher m = NUMBER_PATTERN.matcher(rangeLower);
+        while (m.find()) {
+            numbers.add(Double.parseDouble(m.group(1)));
+        }
+
+        double minExp = 0.0;
+        double maxExp = Double.MAX_VALUE;
+        if (numbers.size() >= 2) {
+            minExp = numbers.get(0);
+            maxExp = numbers.get(1);
+        } else if (numbers.size() == 1) {
+            minExp = numbers.get(0);
+            maxExp = rangeLower.contains("+") ? Double.MAX_VALUE : numbers.get(0);
+        } else if (rangeLower.contains("fresher") || rangeLower.contains("entry")) {
+            minExp = 0.0;
+            maxExp = 1.0;
+        } else {
+            return 100.0;
+        }
+
+        if (candExp >= minExp && candExp <= maxExp) {
+            return 100.0;
+        }
+        if (candExp < minExp) {
+            return Math.max(0.0, 100.0 - (minExp - candExp) * 25.0);
+        }
+        return Math.max(50.0, 100.0 - (candExp - maxExp) * 10.0);
     }
 
     private String truncate(String s, int max) {

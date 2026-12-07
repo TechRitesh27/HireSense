@@ -1,6 +1,7 @@
 package com.p99softtraining.hiresense.service.impl;
 
 import com.p99softtraining.hiresense.config.CacheConfig;
+import com.p99softtraining.hiresense.dto.request.AutoShortlistRequest;
 import com.p99softtraining.hiresense.dto.request.BulkRoundScoreRequest;
 import com.p99softtraining.hiresense.dto.request.CreateInterviewRoundRequest;
 import com.p99softtraining.hiresense.dto.request.ShortlistCandidatesRequest;
@@ -30,7 +31,10 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -89,6 +93,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         round.setRequiresQuestionScreen(request.getRequiresQuestionScreen() != null ? request.getRequiresQuestionScreen() : defaultQuestion);
         round.setRequiresCodingScreen(request.getRequiresCodingScreen() != null ? request.getRequiresCodingScreen() : defaultCoding);
         round.setGroupRound(request.getIsGroupRound() != null ? request.getIsGroupRound() : defaultGroup);
+        round.setElimination(request.getIsElimination() != null ? request.getIsElimination() : true);
         round.setMeetingLink(request.getMeetingLink() != null && !request.getMeetingLink().isBlank() ? request.getMeetingLink().trim() : null);
         round.setVenueAddress(venue != null && !venue.isBlank() ? venue : null);
         round.setScheduledAt(request.getScheduledAt());
@@ -98,13 +103,70 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
     }
 
     @Override
+    @Transactional
+    @CacheEvict(value = CacheConfig.ROUNDS, key = "#hiringDriveId")
+    public InterviewRoundResponse updateRound(UUID hiringDriveId, UUID roundId, CreateInterviewRoundRequest request) {
+        Company company = securityService.getCurrentUserCompany();
+        resolveCompanyHiringDrive(hiringDriveId, company.getId());
+        InterviewRound round = roundRepository.findById(roundId)
+                .orElseThrow(() -> new ResourceNotFoundException("Interview round not found"));
+        if (!round.getHiringDrive().getId().equals(hiringDriveId)) {
+            throw new ResourceNotFoundException("Interview round not found");
+        }
+
+        DeliveryMode deliveryMode = request.getDeliveryMode() != null
+                ? request.getDeliveryMode()
+                : DeliveryMode.ONLINE;
+        String venue = request.getVenueAddress() != null ? request.getVenueAddress().trim() : null;
+        if (deliveryMode == DeliveryMode.OFFLINE && (venue == null || venue.isBlank())) {
+            throw new IllegalArgumentException("Venue address is required for OFFLINE rounds.");
+        }
+
+        String newName = request.getName().trim();
+        if (!round.getName().equalsIgnoreCase(newName) && roundRepository.existsByHiringDriveIdAndName(hiringDriveId, newName)) {
+            throw new ResourceAlreadyExistsException("A round with name '" + newName + "' already exists in this hiring drive");
+        }
+
+        round.setName(newName);
+        round.setRoundType(request.getRoundType());
+        if (request.getRoundOrder() != null) round.setRoundOrder(request.getRoundOrder());
+        if (request.getCutoffScore() != null) round.setCutoffScore(request.getCutoffScore());
+        round.setDeliveryMode(deliveryMode);
+        if (request.getRequiresInterviewer() != null) round.setRequiresInterviewer(request.getRequiresInterviewer());
+        if (request.getRequiresQuestionScreen() != null) round.setRequiresQuestionScreen(request.getRequiresQuestionScreen());
+        if (request.getRequiresCodingScreen() != null) round.setRequiresCodingScreen(request.getRequiresCodingScreen());
+        if (request.getIsGroupRound() != null) round.setGroupRound(request.getIsGroupRound());
+        if (request.getIsElimination() != null) round.setElimination(request.getIsElimination());
+        round.setMeetingLink(request.getMeetingLink() != null && !request.getMeetingLink().isBlank() ? request.getMeetingLink().trim() : null);
+        round.setVenueAddress(venue != null && !venue.isBlank() ? venue : null);
+        round.setScheduledAt(request.getScheduledAt());
+        round.setInstructions(request.getInstructions() != null && !request.getInstructions().isBlank() ? request.getInstructions().trim() : null);
+
+        return toResponse(roundRepository.save(round));
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = CacheConfig.ROUNDS, key = "#hiringDriveId")
+    public void deleteRound(UUID hiringDriveId, UUID roundId) {
+        Company company = securityService.getCurrentUserCompany();
+        resolveCompanyHiringDrive(hiringDriveId, company.getId());
+        InterviewRound round = roundRepository.findById(roundId)
+                .orElseThrow(() -> new ResourceNotFoundException("Interview round not found"));
+        if (!round.getHiringDrive().getId().equals(hiringDriveId)) {
+            throw new ResourceNotFoundException("Interview round not found");
+        }
+        roundRepository.delete(round);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     @Cacheable(value = CacheConfig.ROUNDS, key = "#hiringDriveId")
     public List<InterviewRoundResponse> getRoundsForHiringDrive(UUID hiringDriveId) {
         Company company = securityService.getCurrentUserCompany();
         resolveCompanyHiringDrive(hiringDriveId, company.getId());
 
-        return roundRepository.findByHiringDriveIdOrderByCreatedAtAsc(hiringDriveId)
+        return roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(hiringDriveId)
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -129,29 +191,44 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         }
 
         int count = 0;
+        Set<UUID> shortlistedSet = new HashSet<>(request.getCandidateIds());
         for (UUID candidateId : request.getCandidateIds()) {
             EvaluationResult result = evaluationResultRepository
                     .findByCandidateIdAndHiringDriveIdAndInterviewRoundId(candidateId, hiringDriveId, roundId)
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Evaluation result not found for candidate " + candidateId + " in this round"));
+                    .orElseGet(() -> {
+                        Candidate c = candidateRepository.findById(candidateId)
+                                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found: " + candidateId));
+                        EvaluationResult er = new EvaluationResult();
+                        er.setCandidate(c);
+                        er.setHiringDrive(drive);
+                        er.setInterviewRound(round);
+                        er.setTotalScore(0.0);
+                        return er;
+                    });
 
             result.setShortlisted(true);
             evaluationResultRepository.save(result);
+
+            Candidate candidate = result.getCandidate();
+            if (nextRound != null) {
+                candidate.setCurrentRound(nextRound);
+                candidateRepository.save(candidate);
+            }
             count++;
 
-            if (request.isSendEmail()) {
-                Candidate candidate = result.getCandidate();
+            if (request.isSendEmail() && candidate.getEmail() != null && !candidate.getEmail().isBlank()) {
                 String nextInfo = nextRound != null
-                        ? "You have been shortlisted to advance to **" + nextRound.getName() + "**."
-                        : "You have been shortlisted from **" + round.getName() + "** for the next stage.";
+                        ? "You have been shortlisted to advance to " + nextRound.getName() + "."
+                        : "You have been shortlisted from " + round.getName() + " for the next stage.";
                 String body = String.format(
                         "Hi %s,%n%nGreat news! Based on your performance in %s for %s at %s, %s%n%n" +
-                        "Our team will share the upcoming schedule shortly.%n%nBest regards,%n%s Hiring Team",
+                        "Check your Candidate Portal (%s/candidate/dashboard) for test links, call links, or venue details.%n%nBest regards,%n%s Hiring Team",
                         candidate.getFullName(),
                         round.getName(),
                         drive.getTitle(),
                         company.getName(),
-                        nextInfo.replace("**", ""),
+                        nextInfo,
+                        frontendUrl,
                         company.getName()
                 );
                 emailQueueService.enqueue(
@@ -163,7 +240,80 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                 );
             }
         }
+
+        boolean shouldRejectRemaining = request.getRejectRemaining() != null
+                ? request.getRejectRemaining()
+                : round.isElimination();
+        if (shouldRejectRemaining) {
+            List<InterviewRound> allRounds = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(hiringDriveId);
+            int minOrder = allRounds.stream().mapToInt(InterviewRound::getRoundOrder).min().orElse(1);
+            List<Candidate> eligible = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId).stream()
+                    .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getStatus() != CandidateStatus.SELECTED)
+                    .filter(c -> isCandidateEligibleForRound(c, round, minOrder))
+                    .filter(c -> !shortlistedSet.contains(c.getId()))
+                    .toList();
+            for (Candidate dropped : eligible) {
+                dropped.setStatus(CandidateStatus.REJECTED);
+                dropped.setEliminatedRoundId(round.getId());
+                dropped.setEliminatedRoundName(round.getName());
+                dropped.setDecisionNotes("Did not clear " + round.getName());
+                candidateRepository.save(dropped);
+
+                if (request.isSendEmail() && dropped.getEmail() != null && !dropped.getEmail().isBlank()) {
+                    emailQueueService.enqueue(
+                            company.getId(),
+                            dropped.getEmail(),
+                            dropped.getFullName(),
+                            "Application Update — " + drive.getTitle(),
+                            String.format(
+                                    "Hi %s,%n%nThank you for participating in %s for %s at %s. " +
+                                    "Unfortunately, you have not been shortlisted for the next round.%n%n" +
+                                    "We appreciate your time and wish you the best.%n%nBest regards,%n%s Hiring Team",
+                                    dropped.getFullName(), round.getName(), drive.getTitle(), company.getName(), company.getName()
+                            )
+                    );
+                }
+            }
+        }
         return count;
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Integer> autoShortlistByCutoff(UUID hiringDriveId, UUID roundId, AutoShortlistRequest request) {
+        Company company = securityService.getCurrentUserCompany();
+        resolveCompanyHiringDrive(hiringDriveId, company.getId());
+        InterviewRound round = roundRepository.findById(roundId)
+                .orElseThrow(() -> new ResourceNotFoundException("Interview round not found"));
+        if (!round.getHiringDrive().getId().equals(hiringDriveId)) {
+            throw new ResourceNotFoundException("Interview round not found");
+        }
+
+        double minScore = request.getMinScore() != null
+                ? request.getMinScore()
+                : (round.getCutoffScore() != null ? round.getCutoffScore() : 0.0);
+
+        List<EvaluationResult> results = evaluationResultRepository
+                .findByHiringDriveIdAndInterviewRoundIdOrderByTotalScoreDesc(hiringDriveId, roundId);
+
+        List<UUID> selectedIds = results.stream()
+                .filter(er -> er.getCandidate().getStatus() != CandidateStatus.REJECTED)
+                .filter(er -> er.getTotalScore() != null && er.getTotalScore() >= minScore)
+                .limit(request.getTopN() != null && request.getTopN() > 0 ? request.getTopN() : Long.MAX_VALUE)
+                .map(er -> er.getCandidate().getId())
+                .toList();
+
+        if (selectedIds.isEmpty()) {
+            return Map.of("shortlistedCount", 0);
+        }
+
+        ShortlistCandidatesRequest sr = new ShortlistCandidatesRequest();
+        sr.setCandidateIds(selectedIds);
+        sr.setNextRoundId(request.getNextRoundId());
+        sr.setSendEmail(request.isSendEmail());
+        sr.setRejectRemaining(request.getRejectRemaining());
+        int count = shortlistCandidates(hiringDriveId, roundId, sr);
+        return Map.of("shortlistedCount", count);
     }
 
     @Override
@@ -214,9 +364,13 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
             throw new ResourceNotFoundException("Interview round not found");
         }
 
+        List<InterviewRound> allRounds = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(hiringDriveId);
+        int minOrder = allRounds.stream().mapToInt(InterviewRound::getRoundOrder).min().orElse(1);
+
         List<Candidate> candidates = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId)
                 .stream()
                 .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getEmail() != null && !c.getEmail().isBlank())
+                .filter(c -> isCandidateEligibleForRound(c, round, minOrder))
                 .toList();
 
         String portalUrl = frontendUrl + "/candidate/dashboard";
@@ -260,6 +414,13 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         return invited;
     }
 
+    private boolean isCandidateEligibleForRound(Candidate c, InterviewRound round, int minRoundOrder) {
+        if (c.getCurrentRound() == null) {
+            return round.getRoundOrder() <= minRoundOrder;
+        }
+        return round.getRoundOrder() <= c.getCurrentRound().getRoundOrder();
+    }
+
     private HiringDrive resolveCompanyHiringDrive(UUID hiringDriveId, UUID companyId) {
         HiringDrive hiringDrive = hiringDriveRepository.findById(hiringDriveId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
@@ -282,6 +443,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                 .requiresQuestionScreen(round.isRequiresQuestionScreen())
                 .requiresCodingScreen(round.isRequiresCodingScreen())
                 .isGroupRound(round.isGroupRound())
+                .isElimination(round.isElimination())
                 .meetingLink(round.getMeetingLink())
                 .venueAddress(round.getVenueAddress())
                 .scheduledAt(round.getScheduledAt())

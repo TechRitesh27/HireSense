@@ -1,17 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Box, Typography, Button, Card, CardContent, Chip, Stack,
+  Box, Typography, Button, Card, CardContent, Chip, Stack, Alert,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, MenuItem, CircularProgress, Alert, Breadcrumbs,
+  TextField, MenuItem, CircularProgress, Breadcrumbs,
   Link, Divider, FormControlLabel, Checkbox, Grid,
 } from '@mui/material';
-import { Add, MeetingRoom, Email, Videocam, LocationOn } from '@mui/icons-material';
+import { Add, MeetingRoom, Email, Videocam, LocationOn, Edit, DeleteOutline, AutoAwesome, Code } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { getRounds, createRound, recordBulkRoundScores, inviteCandidatesToRound } from '../../api/roundApi';
+import { ToastBridge } from '../../context/ToastContext';
+import { getRounds, createRound, updateRound, deleteRound, recordBulkRoundScores, inviteCandidatesToRound } from '../../api/roundApi';
 import { getCandidates } from '../../api/candidateApi';
-import { saveRoundAssessment, getRoundAssessment } from '../../api/candidatePortalApi';
+import { saveRoundAssessment, getRoundAssessment, generateRoundAssessment, getRoundSubmissions } from '../../api/candidatePortalApi';
 
 const ROUND_TYPE_COLORS = {
   TECHNICAL: 'primary',
@@ -55,14 +56,30 @@ function AdminRoundsPage() {
   const [mcqs, setMcqs] = useState([
     { id: 'q1', question: '', options: ['', '', '', ''], correctOptionIndex: 0 },
   ]);
-  const [codingPrompt, setCodingPrompt] = useState('');
+  const [codingChallenges, setCodingChallenges] = useState([
+    { id: 'c1', title: '', prompt: '', defaultLanguage: 'java' },
+  ]);
   const [savingTest, setSavingTest] = useState(false);
   const [invitingRoundId, setInvitingRoundId] = useState(null);
+  const [editingRoundId, setEditingRoundId] = useState(null);
+
+  // AI Question Generator & Submission Viewer state
+  const [aiTopics, setAiTopics] = useState('OOP, DSA, OS, DBMS, Networking');
+  const [aiDifficulty, setAiDifficulty] = useState('MEDIUM');
+  const [aiMcqCount, setAiMcqCount] = useState(5);
+  const [aiCodingCount, setAiCodingCount] = useState(2);
+  const [aiIncludeCoding, setAiIncludeCoding] = useState(false);
+  const [aiCodingLang, setAiCodingLang] = useState('java');
+  const [generatingAi, setGeneratingAi] = useState(false);
+  const [roundSubmissions, setRoundSubmissions] = useState({});
+  const [viewSubmission, setViewSubmission] = useState(null);
+  const [newlyCreatedRound, setNewlyCreatedRound] = useState(null);
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
     defaultValues: {
       roundType: 'TECHNICAL',
       deliveryMode: 'ONLINE',
+      isElimination: true,
       ...DEFAULT_CAPABILITIES.TECHNICAL,
       meetingLink: '',
       venueAddress: '',
@@ -97,6 +114,57 @@ function AdminRoundsPage() {
 
   useEffect(() => { fetchRounds(); }, [fetchRounds]);
 
+  const openCreateDialog = () => {
+    setEditingRoundId(null);
+    reset({
+      name: '',
+      roundType: 'TECHNICAL',
+      deliveryMode: 'ONLINE',
+      roundOrder: rounds.length + 1,
+      cutoffScore: 0,
+      isElimination: true,
+      ...DEFAULT_CAPABILITIES.TECHNICAL,
+      meetingLink: '',
+      venueAddress: '',
+      scheduledAt: '',
+      instructions: '',
+    });
+    setCreateOpen(true);
+  };
+
+  const openEditDialog = (round) => {
+    setEditingRoundId(round.id);
+    reset({
+      name: round.name || '',
+      roundType: round.roundType || 'TECHNICAL',
+      deliveryMode: round.deliveryMode || 'ONLINE',
+      roundOrder: round.roundOrder || 1,
+      cutoffScore: round.cutoffScore ?? 0,
+      requiresInterviewer: Boolean(round.requiresInterviewer),
+      requiresQuestionScreen: Boolean(round.requiresQuestionScreen),
+      requiresCodingScreen: Boolean(round.requiresCodingScreen),
+      isGroupRound: Boolean(round.isGroupRound ?? round.groupRound),
+      isElimination: (round.isElimination ?? round.elimination) !== undefined ? Boolean(round.isElimination ?? round.elimination) : true,
+      meetingLink: round.meetingLink || '',
+      venueAddress: round.venueAddress || '',
+      scheduledAt: round.scheduledAt ? String(round.scheduledAt).slice(0, 16) : '',
+      instructions: round.instructions || '',
+    });
+    setCreateOpen(true);
+  };
+
+  const handleDeleteRound = async (round) => {
+    setError('');
+    setScoreSuccess('');
+    try {
+      await deleteRound(hiringDriveId, round.id);
+      setScoreSuccess(`Deleted round "${round.name}".`);
+      fetchRounds();
+    } catch (err) {
+      setError(err.response?.data || 'Cannot delete this round (it may have existing evaluations or sessions).');
+    }
+  };
+
   const handleCreate = async (data) => {
     if (data.deliveryMode === 'OFFLINE' && !data.venueAddress?.trim()) {
       setError('Venue address is required for offline rounds.');
@@ -105,25 +173,26 @@ function AdminRoundsPage() {
     setSubmitting(true);
     setError('');
     try {
-      await createRound(hiringDriveId, {
+      const payload = {
         ...data,
         roundOrder: data.roundOrder ? parseInt(data.roundOrder, 10) : rounds.length + 1,
         cutoffScore: data.cutoffScore ? parseFloat(data.cutoffScore) : 0,
         scheduledAt: data.scheduledAt ? data.scheduledAt : null,
-      });
-      reset({
-        roundType: 'TECHNICAL',
-        deliveryMode: 'ONLINE',
-        ...DEFAULT_CAPABILITIES.TECHNICAL,
-        meetingLink: '',
-        venueAddress: '',
-        scheduledAt: '',
-        instructions: '',
-      });
+      };
+      if (editingRoundId) {
+        await updateRound(hiringDriveId, editingRoundId, payload);
+        setScoreSuccess(`Updated round "${data.name}".`);
+      } else {
+        const createdRes = await createRound(hiringDriveId, payload);
+        const created = createdRes.data;
+        setNewlyCreatedRound(created);
+        setScoreSuccess(`Created round "${data.name}". Follow the next steps below to finish setup.`);
+      }
+      setEditingRoundId(null);
       setCreateOpen(false);
       fetchRounds();
     } catch (err) {
-      setError(err.response?.data || 'Failed to create round.');
+      setError(err.response?.data || 'Failed to save round.');
     } finally {
       setSubmitting(false);
     }
@@ -146,9 +215,18 @@ function AdminRoundsPage() {
   const openBulkScoreDialog = async (round) => {
     setScoreRound(round);
     setScoreInputs({});
+    setRoundSubmissions({});
     try {
-      const res = await getCandidates(hiringDriveId);
-      setDriveCandidates(res.data);
+      const [candRes, subRes] = await Promise.all([
+        getCandidates(hiringDriveId),
+        getRoundSubmissions(hiringDriveId, round.id).catch(() => ({ data: [] })),
+      ]);
+      setDriveCandidates(candRes.data);
+      const subMap = {};
+      for (const s of subRes.data || []) {
+        subMap[s.candidateId] = s;
+      }
+      setRoundSubmissions(subMap);
     } catch {
       setError('Failed to load candidates for scoring.');
     }
@@ -172,37 +250,100 @@ function AdminRoundsPage() {
   };
 
   const openTestBuilder = async (round) => {
+    const isCodingRound = round.roundType === 'CODING';
+    const isAssessmentRound = round.roundType === 'ASSESSMENT';
     setTestRound(round);
-    setTestTitle(`${round.name} Assessment`);
-    setTestDuration(30);
-    setMcqs([{ id: 'q1', question: '', options: ['', '', '', ''], correctOptionIndex: 0 }]);
-    setCodingPrompt('');
+    setTestTitle(`${round.name} ${isCodingRound ? 'Coding Test' : 'Assessment'}`);
+    setTestDuration(isCodingRound ? 50 : 30);
+    setMcqs(isCodingRound ? [] : [{ id: 'q1', question: '', options: ['', '', '', ''], correctOptionIndex: 0 }]);
+    setCodingChallenges(isAssessmentRound ? [] : [{ id: 'c1', title: '', prompt: '', defaultLanguage: aiCodingLang || 'java' }]);
+    setAiIncludeCoding(isCodingRound);
+    setAiMcqCount(isCodingRound ? 0 : 5);
+    setAiCodingCount(isCodingRound ? 2 : 1);
     try {
       const res = await getRoundAssessment(hiringDriveId, round.id);
       if (res.data) {
         setTestTitle(res.data.title || `${round.name} Assessment`);
         setTestDuration(res.data.durationMinutes || 30);
         if (res.data.mcqs?.length > 0) setMcqs(res.data.mcqs);
-        if (res.data.codingChallenge?.prompt) setCodingPrompt(res.data.codingChallenge.prompt);
+        if (!isAssessmentRound) {
+          if (res.data.codingChallenges?.length > 0) {
+            setCodingChallenges(res.data.codingChallenges);
+          } else if (res.data.codingChallenge?.prompt) {
+            setCodingChallenges([res.data.codingChallenge]);
+          }
+        }
       }
     } catch {
       // No existing assessment yet — use defaults
     }
   };
 
+  const handleGenerateAiAssessment = async () => {
+    if (!testRound) return;
+    const isAssessmentRound = testRound.roundType === 'ASSESSMENT';
+    const isCodingRound = testRound.roundType === 'CODING';
+    const effectiveIncludeCoding = isAssessmentRound ? false : (isCodingRound ? true : aiIncludeCoding);
+    const parsedMcq = Number(aiMcqCount);
+    const effectiveMcqCount = isCodingRound ? 0 : (Number.isNaN(parsedMcq) ? 5 : parsedMcq);
+    const parsedCoding = Number(aiCodingCount);
+    const effectiveCodingCount = effectiveIncludeCoding ? (Number.isNaN(parsedCoding) || parsedCoding < 1 ? 2 : parsedCoding) : 0;
+
+    setGeneratingAi(true);
+    setError('');
+    try {
+      const res = await generateRoundAssessment(hiringDriveId, testRound.id, {
+        topics: aiTopics,
+        difficulty: aiDifficulty,
+        mcqCount: effectiveMcqCount,
+        includeCoding: effectiveIncludeCoding,
+        codingCount: effectiveCodingCount,
+        codingLanguage: aiCodingLang,
+      });
+      const data = res.data;
+      if (!testTitle.trim() && data.title) setTestTitle(data.title);
+      if (data.durationMinutes) setTestDuration(data.durationMinutes);
+      setMcqs(isCodingRound ? [] : (data.mcqs || []));
+      if (!isAssessmentRound) {
+        if (data.codingChallenges?.length > 0) {
+          setCodingChallenges(data.codingChallenges);
+        } else if (data.codingChallenge?.prompt) {
+          setCodingChallenges([data.codingChallenge]);
+        }
+      } else {
+        setCodingChallenges([]);
+      }
+      setScoreSuccess('Generated questions! Review or edit them below, then click Save.');
+    } catch (err) {
+      setError(err.response?.data || 'Failed to generate assessment questions.');
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
+
   const handleSaveTest = async () => {
     setSavingTest(true);
+    const isAssessmentRound = testRound?.roundType === 'ASSESSMENT';
     try {
       const validMcqs = mcqs.filter((q) => q.question.trim());
+      const validCoding = isAssessmentRound
+        ? []
+        : codingChallenges
+            .filter((c) => c.prompt?.trim() || c.title?.trim())
+            .map((c, idx) => ({
+              id: c.id || `c${idx + 1}`,
+              title: c.title?.trim() || `Coding Problem #${idx + 1}`,
+              prompt: c.prompt?.trim() || '',
+              defaultLanguage: c.defaultLanguage || aiCodingLang || 'java',
+            }));
       await saveRoundAssessment(hiringDriveId, testRound.id, {
         title: testTitle,
         durationMinutes: Number(testDuration) || 30,
         mcqs: validMcqs,
-        codingChallenge: codingPrompt.trim()
-          ? { title: 'Coding Challenge', prompt: codingPrompt.trim(), defaultLanguage: 'java' }
-          : null,
+        codingChallenges: validCoding,
+        codingChallenge: validCoding[0] || null,
       });
-      setScoreSuccess(`Saved MCQ & Coding assessment for ${testRound.name}.`);
+      setScoreSuccess(`Saved test for ${testRound.name}. Next, click "Send Invites" to notify eligible candidates.`);
       setTestRound(null);
     } catch (err) {
       setError(err.response?.data || 'Failed to save assessment.');
@@ -222,13 +363,65 @@ function AdminRoundsPage() {
 
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography variant="h5">Interview Rounds</Typography>
-        <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
+        <Button variant="contained" startIcon={<Add />} onClick={openCreateDialog}>
           Add Round
         </Button>
       </Box>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
-      {scoreSuccess && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setScoreSuccess('')}>{scoreSuccess}</Alert>}
+      <ToastBridge
+        error={error}
+        success={scoreSuccess}
+        onClearError={() => setError('')}
+        onClearSuccess={() => setScoreSuccess('')}
+      />
+
+      {newlyCreatedRound && (
+        <Alert
+          severity="info"
+          onClose={() => setNewlyCreatedRound(null)}
+          sx={{ mb: 2.5, maxWidth: 820 }}
+        >
+          <Typography variant="subtitle2" fontWeight={700} gutterBottom>
+            Round &ldquo;{newlyCreatedRound.name}&rdquo; ({newlyCreatedRound.roundType}) created — Complete these next steps:
+          </Typography>
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            {(newlyCreatedRound.roundType === 'ASSESSMENT' || newlyCreatedRound.roundType === 'CODING' || newlyCreatedRound.requiresCodingScreen)
+              ? '1. Configure & save test questions so candidates see the Start Test button.  2. Click "Send Invites" to email eligible candidates.'
+              : newlyCreatedRound.requiresInterviewer
+              ? '1. Assign interviewers to candidates on the Candidates page.  2. Click "Send Invites" to notify candidates of the schedule.'
+              : 'Click "Send Invites" to notify eligible candidates of the schedule and instructions.'}
+          </Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {(newlyCreatedRound.roundType === 'ASSESSMENT' || newlyCreatedRound.roundType === 'CODING' || newlyCreatedRound.requiresCodingScreen) && (
+              <Button
+                size="small"
+                variant="contained"
+                onClick={() => openTestBuilder(newlyCreatedRound)}
+              >
+                {newlyCreatedRound.roundType === 'CODING' ? '1. Configure Coding Test' : '1. Generate / Add Questions'}
+              </Button>
+            )}
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<Email fontSize="small" />}
+              disabled={invitingRoundId === newlyCreatedRound.id}
+              onClick={() => handleInviteCandidates(newlyCreatedRound)}
+            >
+              {invitingRoundId === newlyCreatedRound.id ? 'Sending...' : 'Send Invites & Notifications'}
+            </Button>
+            {newlyCreatedRound.requiresInterviewer && (
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}
+              >
+                Assign Interviewers
+              </Button>
+            )}
+          </Stack>
+        </Alert>
+      )}
 
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
@@ -272,9 +465,15 @@ function AdminRoundsPage() {
                           variant="outlined"
                           color={round.deliveryMode === 'OFFLINE' ? 'warning' : 'info'}
                         />
-                        {round.isGroupRound && (
+                        {(round.isGroupRound ?? round.groupRound) && (
                           <Chip label="Group Round" size="small" variant="outlined" color="secondary" />
                         )}
+                        <Chip
+                          label={(round.isElimination ?? round.elimination) !== false ? 'Elimination' : 'Normal'}
+                          size="small"
+                          variant="outlined"
+                          color={(round.isElimination ?? round.elimination) !== false ? 'error' : 'default'}
+                        />
                       </Stack>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                         Order #{round.roundOrder || index + 1} · Cutoff: {round.cutoffScore ?? 0}%
@@ -314,9 +513,15 @@ function AdminRoundsPage() {
                     )}
                     {(round.roundType === 'ASSESSMENT' || round.roundType === 'CODING' || round.requiresCodingScreen) && (
                       <Button size="small" variant="contained" onClick={() => openTestBuilder(round)}>
-                        MCQ &amp; Code Test
+                        {round.roundType === 'CODING' ? 'Configure Coding Test' : round.roundType === 'ASSESSMENT' ? 'Configure MCQ Test' : 'MCQ & Code Test'}
                       </Button>
                     )}
+                    <Button size="small" variant="outlined" startIcon={<Edit fontSize="small" />} onClick={() => openEditDialog(round)}>
+                      Edit
+                    </Button>
+                    <Button size="small" variant="outlined" color="error" startIcon={<DeleteOutline fontSize="small" />} onClick={() => handleDeleteRound(round)}>
+                      Delete
+                    </Button>
                   </Box>
                 </Box>
               </CardContent>
@@ -325,9 +530,9 @@ function AdminRoundsPage() {
         </Stack>
       )}
 
-      {/* Create Round Dialog */}
-      <Dialog open={createOpen} onClose={() => { setCreateOpen(false); reset({ roundType: 'TECHNICAL', deliveryMode: 'ONLINE', ...DEFAULT_CAPABILITIES.TECHNICAL }); }} maxWidth="sm" fullWidth>
-        <DialogTitle>Add Interview / Conduction Round</DialogTitle>
+      {/* Create / Edit Round Dialog */}
+      <Dialog open={createOpen} onClose={() => { setCreateOpen(false); setEditingRoundId(null); }} maxWidth="sm" fullWidth>
+        <DialogTitle>{editingRoundId ? 'Edit Round' : 'Add Interview / Conduction Round'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
@@ -440,6 +645,18 @@ function AdminRoundsPage() {
                     label={<Typography variant="body2">Group Round (GD / Panel)</Typography>}
                   />
                 </Grid>
+                <Grid item xs={12}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={Boolean(watch('isElimination'))}
+                        onChange={(e) => setValue('isElimination', e.target.checked)}
+                      />
+                    }
+                    label={<Typography variant="body2">Elimination Round (auto-reject non-shortlisted candidates)</Typography>}
+                  />
+                </Grid>
               </Grid>
             </Box>
 
@@ -479,9 +696,9 @@ function AdminRoundsPage() {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => { setCreateOpen(false); reset({ roundType: 'TECHNICAL', deliveryMode: 'ONLINE', ...DEFAULT_CAPABILITIES.TECHNICAL }); }}>Cancel</Button>
+          <Button onClick={() => { setCreateOpen(false); setEditingRoundId(null); }}>Cancel</Button>
           <Button variant="contained" onClick={handleSubmit(handleCreate)} disabled={submitting}>
-            {submitting ? <CircularProgress size={18} /> : 'Create'}
+            {submitting ? <CircularProgress size={18} /> : editingRoundId ? 'Save Changes' : 'Create'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -491,12 +708,27 @@ function AdminRoundsPage() {
         <DialogTitle>Record Scores — {scoreRound?.name} ({scoreRound?.roundType})</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5} sx={{ mt: 1 }}>
-            {driveCandidates.map((c) => (
+            {driveCandidates.map((c) => {
+              const sub = roundSubmissions[c.id];
+              return (
               <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-                <Box sx={{ minWidth: 0 }}>
+                <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Typography variant="body2" fontWeight={500} noWrap>{c.fullName}</Typography>
-                  <Typography variant="caption" color="text.secondary" noWrap>{c.email}</Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap>
+                    {c.email}
+                    {sub ? ` · MCQ: ${sub.mcqScore ?? 0}%` : ''}
+                  </Typography>
                 </Box>
+                {sub?.codeSubmission && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Code fontSize="small" />}
+                    onClick={() => setViewSubmission({ candidate: c, sub })}
+                  >
+                    View Code
+                  </Button>
+                )}
                 <TextField
                   size="small"
                   type="number"
@@ -507,7 +739,8 @@ function AdminRoundsPage() {
                   sx={{ width: 140 }}
                 />
               </Box>
-            ))}
+              );
+            })}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -520,7 +753,14 @@ function AdminRoundsPage() {
 
       {/* MCQ & Coding Assessment Builder Dialog */}
       <Dialog open={Boolean(testRound)} onClose={() => setTestRound(null)} maxWidth="md" fullWidth>
-        <DialogTitle>Configure MCQ &amp; Coding Test — {testRound?.name}</DialogTitle>
+        <DialogTitle>
+          {testRound?.roundType === 'CODING'
+            ? 'Configure Coding Test'
+            : testRound?.roundType === 'ASSESSMENT'
+            ? 'Configure MCQ Test'
+            : 'Configure MCQ & Coding Test'}{' '}
+          — {testRound?.name}
+        </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -541,81 +781,252 @@ function AdminRoundsPage() {
               />
             </Stack>
 
-            <Divider />
-            <Typography variant="subtitle2">MCQ Questions</Typography>
-            {mcqs.map((q, qIdx) => (
-              <Box key={q.id} sx={{ p: 2, border: '1px solid #e4e4e7', borderRadius: 2 }}>
-                <TextField
-                  label={`Question ${qIdx + 1}`}
-                  fullWidth
-                  size="small"
-                  value={q.question}
-                  onChange={(e) => {
-                    const copy = [...mcqs];
-                    copy[qIdx] = { ...copy[qIdx], question: e.target.value };
-                    setMcqs(copy);
-                  }}
-                  sx={{ mb: 1.5 }}
-                />
-                <Stack spacing={1}>
-                  {q.options.map((opt, oIdx) => (
-                    <TextField
-                      key={oIdx}
-                      label={`Option ${oIdx + 1}${q.correctOptionIndex === oIdx ? ' (Correct)' : ''}`}
-                      size="small"
-                      fullWidth
-                      value={opt}
-                      onChange={(e) => {
-                        const copy = [...mcqs];
-                        const opts = [...copy[qIdx].options];
-                        opts[oIdx] = e.target.value;
-                        copy[qIdx] = { ...copy[qIdx], options: opts };
-                        setMcqs(copy);
-                      }}
-                    />
-                  ))}
+            <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'grey.50', border: '1px solid #e4e4e7' }}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+                <AutoAwesome fontSize="small" color="primary" />
+                <Typography variant="subtitle2">AI + Curated Question Generator (Optional)</Typography>
+              </Stack>
+              <Grid container spacing={1.5}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Topics (comma-separated)"
+                    size="small"
+                    fullWidth
+                    value={aiTopics}
+                    onChange={(e) => setAiTopics(e.target.value)}
+                    placeholder="OOP, DSA, OS, DBMS, Networking"
+                  />
+                </Grid>
+                <Grid item xs={6} sm={3}>
                   <TextField
                     select
-                    label="Correct Option"
+                    label="Difficulty"
                     size="small"
-                    value={q.correctOptionIndex}
-                    onChange={(e) => {
-                      const copy = [...mcqs];
-                      copy[qIdx] = { ...copy[qIdx], correctOptionIndex: Number(e.target.value) };
-                      setMcqs(copy);
-                    }}
-                    sx={{ width: 200 }}
+                    fullWidth
+                    value={aiDifficulty}
+                    onChange={(e) => setAiDifficulty(e.target.value)}
                   >
-                    {[0, 1, 2, 3].map((idx) => (
-                      <MenuItem key={idx} value={idx}>Option {idx + 1}</MenuItem>
-                    ))}
+                    <MenuItem value="EASY">EASY</MenuItem>
+                    <MenuItem value="MEDIUM">MEDIUM</MenuItem>
+                    <MenuItem value="HARD">HARD</MenuItem>
                   </TextField>
-                </Stack>
-              </Box>
-            ))}
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() =>
-                setMcqs((prev) => [
-                  ...prev,
-                  { id: `q${prev.length + 1}`, question: '', options: ['', '', '', ''], correctOptionIndex: 0 },
-                ])
-              }
-            >
-              + Add MCQ Question
-            </Button>
+                </Grid>
+                {testRound?.roundType !== 'CODING' && (
+                  <Grid item xs={6} sm={3}>
+                    <TextField
+                      label="MCQ Count"
+                      type="number"
+                      size="small"
+                      fullWidth
+                      inputProps={{ min: 0, max: 30 }}
+                      value={aiMcqCount}
+                      onChange={(e) => setAiMcqCount(e.target.value)}
+                    />
+                  </Grid>
+                )}
+                {testRound?.roundType !== 'ASSESSMENT' && (
+                  <Grid item xs={12} sm={5}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={testRound?.roundType === 'CODING' ? true : aiIncludeCoding}
+                          disabled={testRound?.roundType === 'CODING'}
+                          onChange={(e) => setAiIncludeCoding(e.target.checked)}
+                        />
+                      }
+                      label={<Typography variant="body2">Include Coding Challenge</Typography>}
+                    />
+                  </Grid>
+                )}
+                {testRound?.roundType !== 'ASSESSMENT' && (testRound?.roundType === 'CODING' || aiIncludeCoding) && (
+                  <>
+                    <Grid item xs={6} sm={3}>
+                      <TextField
+                        label="Coding Questions"
+                        type="number"
+                        size="small"
+                        fullWidth
+                        inputProps={{ min: 1, max: 5 }}
+                        value={aiCodingCount}
+                        onChange={(e) => setAiCodingCount(e.target.value)}
+                      />
+                    </Grid>
+                    <Grid item xs={6} sm={3}>
+                      <TextField
+                        select
+                        label="Language"
+                        size="small"
+                        fullWidth
+                        value={aiCodingLang}
+                        onChange={(e) => setAiCodingLang(e.target.value)}
+                      >
+                        <MenuItem value="java">Java</MenuItem>
+                        <MenuItem value="python">Python</MenuItem>
+                        <MenuItem value="javascript">JavaScript</MenuItem>
+                        <MenuItem value="cpp">C++</MenuItem>
+                      </TextField>
+                    </Grid>
+                  </>
+                )}
+                <Grid item xs={12} sm={4} sx={{ display: 'flex', alignItems: 'center' }}>
+                  <Button
+                    variant="contained"
+                    size="small"
+                    startIcon={<AutoAwesome fontSize="small" />}
+                    disabled={generatingAi}
+                    onClick={handleGenerateAiAssessment}
+                  >
+                    {generatingAi ? 'Generating...' : 'Generate Questions'}
+                  </Button>
+                </Grid>
+              </Grid>
+            </Box>
 
-            <Divider />
-            <TextField
-              label="Coding Challenge Prompt (optional)"
-              multiline
-              rows={3}
-              fullWidth
-              placeholder="e.g. Write a function to find the first non-repeating character in a string..."
-              value={codingPrompt}
-              onChange={(e) => setCodingPrompt(e.target.value)}
-            />
+            {testRound?.roundType !== 'CODING' && (
+              <>
+                <Divider />
+                <Typography variant="subtitle2">MCQ Questions</Typography>
+                {mcqs.map((q, qIdx) => (
+                  <Box key={q.id} sx={{ p: 2, border: '1px solid #e4e4e7', borderRadius: 2 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                      <Typography variant="caption" fontWeight={600} color="text.secondary">
+                        MCQ #{qIdx + 1}
+                      </Typography>
+                      <Button
+                        size="small"
+                        color="error"
+                        onClick={() => setMcqs((prev) => prev.filter((_, idx) => idx !== qIdx))}
+                      >
+                        Remove
+                      </Button>
+                    </Box>
+                    <TextField
+                      label={`Question ${qIdx + 1}`}
+                      fullWidth
+                      size="small"
+                      value={q.question}
+                      onChange={(e) => {
+                        const copy = [...mcqs];
+                        copy[qIdx] = { ...copy[qIdx], question: e.target.value };
+                        setMcqs(copy);
+                      }}
+                      sx={{ mb: 1.5 }}
+                    />
+                    <Stack spacing={1}>
+                      {q.options.map((opt, oIdx) => (
+                        <TextField
+                          key={oIdx}
+                          label={`Option ${oIdx + 1}${q.correctOptionIndex === oIdx ? ' (Correct)' : ''}`}
+                          size="small"
+                          fullWidth
+                          value={opt}
+                          onChange={(e) => {
+                            const copy = [...mcqs];
+                            const opts = [...copy[qIdx].options];
+                            opts[oIdx] = e.target.value;
+                            copy[qIdx] = { ...copy[qIdx], options: opts };
+                            setMcqs(copy);
+                          }}
+                        />
+                      ))}
+                      <TextField
+                        select
+                        label="Correct Option"
+                        size="small"
+                        value={q.correctOptionIndex}
+                        onChange={(e) => {
+                          const copy = [...mcqs];
+                          copy[qIdx] = { ...copy[qIdx], correctOptionIndex: Number(e.target.value) };
+                          setMcqs(copy);
+                        }}
+                        sx={{ width: 200 }}
+                      >
+                        {[0, 1, 2, 3].map((idx) => (
+                          <MenuItem key={idx} value={idx}>Option {idx + 1}</MenuItem>
+                        ))}
+                      </TextField>
+                    </Stack>
+                  </Box>
+                ))}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() =>
+                    setMcqs((prev) => [
+                      ...prev,
+                      { id: `q${prev.length + 1}`, question: '', options: ['', '', '', ''], correctOptionIndex: 0 },
+                    ])
+                  }
+                >
+                  + Add MCQ Question
+                </Button>
+              </>
+            )}
+
+            {testRound?.roundType !== 'ASSESSMENT' && (
+              <>
+                <Divider />
+                <Typography variant="subtitle2">Coding Questions ({codingChallenges.length})</Typography>
+                {codingChallenges.map((cc, cIdx) => (
+                  <Box key={cc.id || cIdx} sx={{ p: 2, border: '1px solid #e4e4e7', borderRadius: 2 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+                      <Typography variant="caption" fontWeight={600} color="text.secondary">
+                        Coding Question #{cIdx + 1}
+                      </Typography>
+                      {codingChallenges.length > 1 && (
+                        <Button
+                          size="small"
+                          color="error"
+                          onClick={() => setCodingChallenges((prev) => prev.filter((_, idx) => idx !== cIdx))}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </Box>
+                    <Stack spacing={1.5}>
+                      <TextField
+                        label="Question Title *"
+                        size="small"
+                        fullWidth
+                        placeholder="e.g. First Non-Repeating Character"
+                        value={cc.title || ''}
+                        onChange={(e) => {
+                          const copy = [...codingChallenges];
+                          copy[cIdx] = { ...copy[cIdx], title: e.target.value };
+                          setCodingChallenges(copy);
+                        }}
+                      />
+                      <TextField
+                        label="Problem Statement / Coding Question *"
+                        multiline
+                        rows={5}
+                        fullWidth
+                        placeholder="Describe the problem, sample input/output, and constraints..."
+                        value={cc.prompt || ''}
+                        onChange={(e) => {
+                          const copy = [...codingChallenges];
+                          copy[cIdx] = { ...copy[cIdx], prompt: e.target.value };
+                          setCodingChallenges(copy);
+                        }}
+                      />
+                    </Stack>
+                  </Box>
+                ))}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() =>
+                    setCodingChallenges((prev) => [
+                      ...prev,
+                      { id: `c${prev.length + 1}`, title: '', prompt: '', defaultLanguage: aiCodingLang || 'java' },
+                    ])
+                  }
+                >
+                  + Add Coding Question
+                </Button>
+              </>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -623,6 +1034,33 @@ function AdminRoundsPage() {
           <Button variant="contained" disabled={savingTest} onClick={handleSaveTest}>
             {savingTest ? 'Saving...' : 'Save Assessment'}
           </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Submitted Code Viewer Dialog */}
+      <Dialog open={Boolean(viewSubmission)} onClose={() => setViewSubmission(null)} maxWidth="md" fullWidth>
+        <DialogTitle>
+          Code Submission — {viewSubmission?.candidate?.fullName} ({viewSubmission?.sub?.codingLanguage || 'code'})
+        </DialogTitle>
+        <DialogContent dividers>
+          <Box
+            component="pre"
+            sx={{
+              p: 2,
+              borderRadius: 1.5,
+              bgcolor: '#0f172a',
+              color: '#f8fafc',
+              fontFamily: 'monospace',
+              fontSize: 13,
+              overflowX: 'auto',
+              m: 0,
+            }}
+          >
+            {viewSubmission?.sub?.codeSubmission || 'No code submitted.'}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setViewSubmission(null)}>Close</Button>
         </DialogActions>
       </Dialog>
     </AdminLayout>

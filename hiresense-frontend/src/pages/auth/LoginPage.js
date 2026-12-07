@@ -160,13 +160,21 @@ function LoginPage() {
                 }}
               />
 
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.5 }}>
+                <Typography variant="body2" color="text.secondary">
+                  <RouterLink to="/forgot-password" style={{ fontWeight: 500, color: 'inherit', textDecoration: 'none' }}>
+                    Forgot password?
+                  </RouterLink>
+                </Typography>
+              </Box>
+
               <Button
                 type="submit"
                 variant="contained"
                 fullWidth
                 size="large"
                 disabled={loading}
-                sx={{ mt: 3, py: 1.4 }}
+                sx={{ mt: 2.5, py: 1.4 }}
               >
                 {loading ? <CircularProgress size={22} color="inherit" /> : 'Sign In'}
               </Button>

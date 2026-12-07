@@ -11,5 +11,6 @@ public class SubmitAssessmentRequest {
 
     private Map<String, Integer> mcqAnswers;
     private String codeSubmission;
+    private Map<String, String> codeSubmissions;
     private String codingLanguage;
 }

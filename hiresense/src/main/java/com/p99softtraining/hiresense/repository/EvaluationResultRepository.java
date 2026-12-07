@@ -20,4 +20,6 @@ public interface EvaluationResultRepository extends JpaRepository<EvaluationResu
 
     List<EvaluationResult> findByHiringDriveIdAndInterviewRoundIdOrderByTotalScoreDesc(
             UUID hiringDriveId, UUID interviewRoundId);
+
+    List<EvaluationResult> findAllByCandidateIdAndHiringDriveId(UUID candidateId, UUID hiringDriveId);
 }

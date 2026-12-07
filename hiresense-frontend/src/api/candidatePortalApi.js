@@ -29,3 +29,9 @@ export const saveRoundAssessment = (hiringDriveId, roundId, data) =>
 
 export const getRoundAssessment = (hiringDriveId, roundId) =>
   axiosInstance.get(`/hiring-drives/${hiringDriveId}/rounds/${roundId}/assessment`);
+
+export const generateRoundAssessment = (hiringDriveId, roundId, payload) =>
+  axiosInstance.post(`/hiring-drives/${hiringDriveId}/rounds/${roundId}/assessment/generate`, payload);
+
+export const getRoundSubmissions = (hiringDriveId, roundId) =>
+  axiosInstance.get(`/hiring-drives/${hiringDriveId}/rounds/${roundId}/assessment/submissions`);
