@@ -104,7 +104,7 @@ function CandidateAssessmentPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [assessment, code, language, mcqAnswers, result, roundId, submitting]);
+  }, [assessment, code, codeByProblem, language, mcqAnswers, result, roundId, submitting]);
 
   useEffect(() => {
     if (!assessment || assessment.alreadySubmitted || result || assessment.windowStatus !== 'OPEN') return;
