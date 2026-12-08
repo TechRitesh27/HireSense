@@ -10,6 +10,7 @@ import com.p99softtraining.hiresense.dto.request.ResendOtpRequest;
 import com.p99softtraining.hiresense.dto.request.ResetPasswordRequest;
 import com.p99softtraining.hiresense.dto.request.SelfRegisterCompanyRequest;
 import com.p99softtraining.hiresense.dto.request.SelfRegisterUserRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateProfileRequest;
 import com.p99softtraining.hiresense.dto.response.AuthResponse;
 import com.p99softtraining.hiresense.dto.response.UserResponse;
 import com.p99softtraining.hiresense.entity.Company;
@@ -407,6 +408,33 @@ public class UserServiceImpl implements UserService {
 
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Current user not found"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserResponse getMyProfile() {
+        return mapUser(getCurrentUser());
+    }
+
+    @Override
+    @Transactional
+    public UserResponse updateMyProfile(UpdateProfileRequest request) {
+        User user = getCurrentUser();
+        user.setFullName(request.getFullName().trim());
+
+        if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {
+            if (request.getNewPassword().length() < 6) {
+                throw new IllegalArgumentException("New password must be at least 6 characters.");
+            }
+            if (user.getPassword() != null && !user.getPassword().isBlank()) {
+                if (request.getCurrentPassword() == null || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+                    throw new IllegalArgumentException("Current password is incorrect.");
+                }
+            }
+            user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        }
+
+        return mapUser(userRepository.save(user));
     }
 
     private AuthResponse buildAuthResponse(String token, User user) {

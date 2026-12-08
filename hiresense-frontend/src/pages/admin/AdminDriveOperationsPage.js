@@ -13,9 +13,6 @@ import {
   TableRow,
   CircularProgress,
   Alert,
-  Breadcrumbs,
-  Link,
-  Button,
   LinearProgress,
 } from '@mui/material';
 import {
@@ -25,9 +22,9 @@ import {
   CheckCircleOutline,
   WarningAmber,
 } from '@mui/icons-material';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { PageHeader, StatusBadge, EmptyState } from '../../components/ui';
+import { PageHeader, StatusBadge, EmptyState, DriveNavHeader } from '../../components/ui';
 import { getDriveOperations } from '../../api/hiringDriveApi';
 import { tokens } from '../../theme/theme';
 
@@ -53,7 +50,6 @@ function StatCard({ label, value, helper }) {
 
 function AdminDriveOperationsPage() {
   const { hiringDriveId } = useParams();
-  const navigate = useNavigate();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -76,29 +72,11 @@ function AdminDriveOperationsPage() {
 
   return (
     <AdminLayout>
-      <Breadcrumbs sx={{ mb: 2 }}>
-        <Link component="button" variant="body2" underline="hover" onClick={() => navigate('/admin/hiring-drives')}>
-          Hiring Drives
-        </Link>
-        <Link component="button" variant="body2" underline="hover" onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}>
-          Candidates
-        </Link>
-        <Typography variant="body2" color="text.primary">Operations</Typography>
-      </Breadcrumbs>
+      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="operations" driveTitle={data?.hiringDriveTitle} />
 
       <PageHeader
         title={data ? `${data.hiringDriveTitle} — Operations` : 'Drive Operations'}
         subtitle="Real-time interview pipeline visibility, pending actions, and interviewer workload balance."
-        actions={
-          <Box sx={{ display: 'flex', gap: 1 }}>
-            <Button variant="outlined" onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}>
-              Manage Candidates
-            </Button>
-            <Button variant="contained" onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/rankings`)}>
-              View Leaderboard
-            </Button>
-          </Box>
-        }
       />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}

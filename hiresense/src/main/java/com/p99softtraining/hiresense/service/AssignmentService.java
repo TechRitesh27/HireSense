@@ -5,6 +5,7 @@ import com.p99softtraining.hiresense.dto.response.AssignedCandidateResponse;
 import com.p99softtraining.hiresense.dto.response.AssignmentResponse;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface AssignmentService {
@@ -18,6 +19,14 @@ public interface AssignmentService {
             UUID hiringDriveId,
             UUID candidateId,
             AssignCandidateRequest request
+    );
+
+    Map<String, Integer> bulkAssignRoundInterviewers(
+            UUID hiringDriveId,
+            UUID roundId,
+            List<UUID> interviewerIds,
+            List<UUID> candidateIds,
+            String mode
     );
 
     /**

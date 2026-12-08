@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, CardHeader, Button,
   Chip, Stack, Divider, CircularProgress, Alert, LinearProgress,
-  Breadcrumbs, Link, Grid, Tabs, Tab,
+  Grid, Tabs, Tab,
 } from '@mui/material';
 import { Restore } from '@mui/icons-material';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useLocation } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import { DriveNavHeader } from '../../components/ui';
 import { getCandidateProfile } from '../../api/resumeApi';
 import { getCandidateHistory, reopenCandidate } from '../../api/candidateApi';
 import { getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
@@ -17,7 +18,6 @@ function TabPanel({ children, value, index }) {
 
 function AdminCandidateDetailPage() {
   const { candidateId } = useParams();
-  const navigate = useNavigate();
   const location = useLocation();
 
   // Candidate name may be passed via navigation state for breadcrumb
@@ -69,22 +69,7 @@ function AdminCandidateDetailPage() {
 
   return (
     <AdminLayout>
-      <Breadcrumbs sx={{ mb: 2 }}>
-        <Link component="button" variant="body2" underline="hover" onClick={() => navigate('/admin/hiring-drives')}>
-          Hiring Drives
-        </Link>
-        {hiringDriveId && (
-          <Link
-            component="button"
-            variant="body2"
-            underline="hover"
-            onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}
-          >
-            Candidates
-          </Link>
-        )}
-        <Typography variant="body2" color="text.primary">{candidateName}</Typography>
-      </Breadcrumbs>
+      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="candidates" extraCrumb={candidateName} />
 
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
         <Box>
@@ -133,8 +118,59 @@ function AdminCandidateDetailPage() {
         <Tab label="Session Questions" />
       </Tabs>
 
-      {/* ── Tab 0: Resume Profile & ATS Score ── */}
+      {/* ── Tab 0: Work Experience (for experienced) + Resume Profile & ATS Score ── */}
       <TabPanel value={tab} index={0}>
+        {(history?.experienceType === 'EXPERIENCED' || history?.experiences?.length > 0 || history?.currentCompany) && (
+          <Card variant="outlined" sx={{ mb: 3 }}>
+            <CardHeader
+              title="Work Experience"
+              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+              action={
+                <Chip
+                  label={
+                    history.experienceYears != null
+                      ? `${history.experienceYears} yr(s) experience`
+                      : history.experienceType || 'EXPERIENCED'
+                  }
+                  color="primary"
+                  size="small"
+                  sx={{ mr: 1, mt: 0.5 }}
+                />
+              }
+            />
+            <Divider />
+            <CardContent>
+              {history.experiences?.length > 0 ? (
+                <Stack spacing={1.5}>
+                  {history.experiences.map((exp, idx) => (
+                    <Box key={idx} sx={{ p: 1.5, borderRadius: 2, border: '1px solid #e4e4e7' }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                        <Typography fontWeight={600} variant="body2">
+                          {exp.jobRole || 'Role'}{exp.company ? ` @ ${exp.company}` : ''}
+                        </Typography>
+                        {exp.years != null && (
+                          <Chip label={`${exp.years} yr(s)`} size="small" variant="outlined" />
+                        )}
+                      </Box>
+                      {exp.description && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                          {exp.description}
+                        </Typography>
+                      )}
+                    </Box>
+                  ))}
+                </Stack>
+              ) : (
+                <Typography variant="body2">
+                  <b>{history.currentRole || 'Experienced'}</b>
+                  {history.currentCompany ? ` @ ${history.currentCompany}` : ''}
+                  {history.experienceYears != null ? ` · ${history.experienceYears} yr(s)` : ''}
+                </Typography>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
         {profileLoading && !profile ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}><CircularProgress /></Box>
         ) : profile ? (

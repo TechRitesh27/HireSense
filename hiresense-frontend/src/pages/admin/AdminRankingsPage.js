@@ -9,8 +9,6 @@ import {
   TableHead,
   TableRow,
   CircularProgress,
-  Breadcrumbs,
-  Link,
   Avatar,
   MenuItem,
   TextField,
@@ -29,12 +27,11 @@ import {
   EmojiEvents,
   CheckCircleOutline,
   CancelOutlined,
-  Insights,
 } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { PageHeader, StatusBadge, EmptyState } from '../../components/ui';
+import { PageHeader, StatusBadge, EmptyState, DriveNavHeader } from '../../components/ui';
 import { getRankings, getOverallRankings } from '../../api/rankingApi';
 import { getRounds, shortlistCandidates, autoShortlistCandidates } from '../../api/roundApi';
 import { updateCandidateDecision } from '../../api/candidateApi';
@@ -219,28 +216,11 @@ function AdminRankingsPage() {
 
   return (
     <AdminLayout>
-      <Breadcrumbs sx={{ mb: 2 }}>
-        <Link component="button" variant="body2" underline="hover" onClick={() => navigate('/admin/hiring-drives')}>
-          Hiring Drives
-        </Link>
-        <Link component="button" variant="body2" underline="hover" onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}>
-          Candidates
-        </Link>
-        <Typography variant="body2" color="text.primary">Leaderboard & Rankings</Typography>
-      </Breadcrumbs>
+      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="rankings" />
 
       <PageHeader
         title="Candidate Leaderboard & Evidence"
         subtitle="Compare candidates across rounds with skill-wise evaluation evidence and record final hiring decisions."
-        actions={
-          <Button
-            variant="outlined"
-            startIcon={<Insights />}
-            onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/operations`)}
-          >
-            Drive Operations
-          </Button>
-        }
       />
 
       <ToastBridge

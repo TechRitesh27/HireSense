@@ -1,8 +1,8 @@
 export const WORKFLOW_STEPS = [
   {
     key: 'IMPORTED',
-    label: 'Imported',
-    description: 'Candidate has been imported into the hiring drive.',
+    label: 'Added',
+    description: 'Candidate added to this drive and ready for screening or Round 1.',
   },
   {
     key: 'ASSIGNED',

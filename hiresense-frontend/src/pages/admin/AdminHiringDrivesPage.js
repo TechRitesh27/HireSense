@@ -3,9 +3,9 @@ import {
   Box, Typography, Button, Card, CardContent, CardActions,
   Chip, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Grid, CircularProgress, Stack,
-  IconButton, FormControlLabel, Checkbox, Divider,
+  IconButton, FormControlLabel, Checkbox, Divider, Paper, Collapse,
 } from '@mui/material';
-import { Add, ArrowForward, Campaign, DeleteOutline } from '@mui/icons-material';
+import { Add, ArrowForward, Campaign, DeleteOutline, HelpOutline } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
@@ -33,6 +33,7 @@ function AdminHiringDrivesPage() {
 
   // Edit / Publish Hiring Post later dialog
   const [postDrive, setPostDrive] = useState(null);
+  const [guideOpen, setGuideOpen] = useState(() => localStorage.getItem('hf_hide_admin_guide') !== '1');
   const [postForm, setPostForm] = useState({
     publishedToBoard: true,
     title: '',
@@ -159,12 +160,53 @@ function AdminHiringDrivesPage() {
 
   return (
     <AdminLayout>
-      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
         <Typography variant="h5">Hiring Drives</Typography>
-        <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
-          New Drive
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<HelpOutline fontSize="small" />}
+            onClick={() => {
+              const next = !guideOpen;
+              setGuideOpen(next);
+              localStorage.setItem('hf_hide_admin_guide', next ? '0' : '1');
+            }}
+          >
+            {guideOpen ? 'Hide Guide' : 'How It Works'}
+          </Button>
+          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
+            New Drive
+          </Button>
+        </Stack>
       </Box>
+
+      <Collapse in={guideOpen}>
+        <Paper variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'grey.50' }}>
+          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1.5 }}>
+            How Hiring Works — 4 Simple Steps
+          </Typography>
+          <Grid container spacing={2}>
+            {[
+              { step: '1. Create a Drive', desc: 'Set up the job role, required skills, and optionally publish it on your public careers board.' },
+              { step: '2. Add Candidates', desc: 'Open the drive to upload Excel/sheets, add candidates manually, or receive online applications.' },
+              { step: '3. Run Rounds', desc: 'Add Test (MCQ/Coding) or Interview rounds, auto-generate questions, assign interviewers, and send invites.' },
+              { step: '4. Shortlist & Decide', desc: 'Review scores in Rankings & Decisions to advance top candidates or mark Selected / Rejected.' },
+            ].map((item) => (
+              <Grid item xs={12} sm={6} md={3} key={item.step}>
+                <Box sx={{ p: 1.5, height: '100%', bgcolor: 'background.paper', borderRadius: 1.5, border: '1px solid #e4e4e7' }}>
+                  <Typography variant="body2" fontWeight={700} color="primary" gutterBottom>
+                    {item.step}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.45 }}>
+                    {item.desc}
+                  </Typography>
+                </Box>
+              </Grid>
+            ))}
+          </Grid>
+        </Paper>
+      </Collapse>
 
       <ToastBridge
         error={error}

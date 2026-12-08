@@ -5,3 +5,9 @@ export const createInterviewer = (data) =>
 
 export const getInterviewers = () =>
   axiosInstance.get('/users/interviewers');
+
+export const getMyProfile = () =>
+  axiosInstance.get('/users/me/profile');
+
+export const updateMyProfile = (data) =>
+  axiosInstance.put('/users/me/profile', data);

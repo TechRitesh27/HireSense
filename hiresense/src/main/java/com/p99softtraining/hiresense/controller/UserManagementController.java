@@ -1,6 +1,7 @@
 package com.p99softtraining.hiresense.controller;
 
 import com.p99softtraining.hiresense.dto.request.CreateUserRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateProfileRequest;
 import com.p99softtraining.hiresense.dto.response.UserResponse;
 import com.p99softtraining.hiresense.service.UserService;
 import jakarta.validation.Valid;
@@ -36,5 +37,19 @@ public class UserManagementController {
         return ResponseEntity.ok(
                 userService.getInterviewersForCurrentCompany()
         );
+    }
+
+    @GetMapping("/me/profile")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<UserResponse> getMyProfile() {
+        return ResponseEntity.ok(userService.getMyProfile());
+    }
+
+    @PutMapping("/me/profile")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<UserResponse> updateMyProfile(
+            @Valid @RequestBody UpdateProfileRequest request
+    ) {
+        return ResponseEntity.ok(userService.updateMyProfile(request));
     }
 }

@@ -17,11 +17,11 @@ import {
   Tabs,
   Tab,
 } from '@mui/material';
-import { Timer, Send, CheckCircleOutline, ArrowBack } from '@mui/icons-material';
+import { Timer, Send, CheckCircleOutline, ArrowBack, PlayArrow } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
 import { PageHeader, StatusBadge } from '../../components/ui';
-import { getAssessmentForCandidate, submitAssessment } from '../../api/candidatePortalApi';
+import { getAssessmentForCandidate, submitAssessment, runCandidateCode } from '../../api/candidatePortalApi';
 
 const LANGUAGES = [
   { value: 'java', label: 'Java', starter: 'public class Solution {\n    public static void main(String[] args) {\n        // Write your code here\n    }\n}' },
@@ -45,6 +45,9 @@ function CandidateAssessmentPage() {
   const [secondsLeft, setSecondsLeft] = useState(1800);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [stdinInput, setStdinInput] = useState('');
+  const [runningCode, setRunningCode] = useState(false);
+  const [runResult, setRunResult] = useState(null);
   const autoSubmittedRef = useRef(false);
 
   useEffect(() => {
@@ -67,7 +70,7 @@ function CandidateAssessmentPage() {
         const foundLang = LANGUAGES.find((l) => l.value === defaultLang) || LANGUAGES[0];
         const initialMap = {};
         list.forEach((cc, idx) => {
-          const key = cc.title || cc.id || `Problem ${idx + 1}`;
+          const key = cc.id || cc.title || `Problem ${idx + 1}`;
           initialMap[key] = cc.starterCode || foundLang.starter;
         });
         setCodeByProblem(initialMap);
@@ -129,14 +132,6 @@ function CandidateAssessmentPage() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const handleLanguageChange = (newLang) => {
-    setLanguage(newLang);
-    const found = LANGUAGES.find((l) => l.value === newLang);
-    if (found && (!code || LANGUAGES.some((l) => l.starter === code))) {
-      setCode(found.starter);
-    }
-  };
-
   const codingList = assessment?.roundType === 'ASSESSMENT'
     ? []
     : assessment?.codingChallenges?.length > 0
@@ -146,11 +141,57 @@ function CandidateAssessmentPage() {
     : [];
   const showCoding = codingList.length > 0;
   const activeChallenge = codingList[activeProblemIdx] || codingList[0] || null;
-  const activeKey = activeChallenge ? (activeChallenge.title || activeChallenge.id || `Problem ${activeProblemIdx + 1}`) : 'default';
+  const activeKey = activeChallenge ? (activeChallenge.id || activeChallenge.title || `Problem ${activeProblemIdx + 1}`) : 'default';
   const activeCodeValue = codeByProblem[activeKey] ?? code;
   const isOpenWindow = assessment?.windowStatus === 'OPEN';
   const answeredCount = Object.keys(mcqAnswers).length;
   const totalMcqs = assessment?.mcqs?.length || 0;
+
+  const isStarterTemplate = (val) =>
+    !val || !val.trim() || LANGUAGES.some((l) => l.starter.trim() === val.trim());
+
+  const handleLanguageChange = (newLang) => {
+    setLanguage(newLang);
+    setRunResult(null);
+    const found = LANGUAGES.find((l) => l.value === newLang);
+    if (!found) return;
+    if (isStarterTemplate(activeCodeValue)) {
+      setCode(found.starter);
+    }
+    setCodeByProblem((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((k) => {
+        if (isStarterTemplate(next[k])) {
+          next[k] = found.starter;
+        }
+      });
+      if (isStarterTemplate(next[activeKey])) {
+        next[activeKey] = found.starter;
+      }
+      return next;
+    });
+  };
+
+  const handleRunCode = async () => {
+    setRunningCode(true);
+    setRunResult(null);
+    try {
+      const res = await runCandidateCode(roundId, {
+        language,
+        code: activeCodeValue,
+        stdin: stdinInput,
+      });
+      setRunResult(res.data);
+    } catch (err) {
+      setRunResult({
+        success: false,
+        output: '',
+        error: err.response?.data?.message || err.response?.data || 'Failed to execute code.',
+      });
+    } finally {
+      setRunningCode(false);
+    }
+  };
 
   return (
     <CandidateLayout>
@@ -289,22 +330,35 @@ function CandidateAssessmentPage() {
                       </Tabs>
                     )}
 
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, gap: 2 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, gap: 1.5, flexWrap: 'wrap' }}>
                       <Typography variant="subtitle1" fontWeight={600}>
                         {activeChallenge?.title || 'Coding Workspace'}
                       </Typography>
-                      <TextField
-                        select
-                        size="small"
-                        label="Language"
-                        value={language}
-                        onChange={(e) => handleLanguageChange(e.target.value)}
-                        sx={{ width: 170 }}
-                      >
-                        {LANGUAGES.map((l) => (
-                          <MenuItem key={l.value} value={l.value}>{l.label}</MenuItem>
-                        ))}
-                      </TextField>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <TextField
+                          select
+                          size="small"
+                          label="Language"
+                          value={language}
+                          onChange={(e) => handleLanguageChange(e.target.value)}
+                          sx={{ width: 165 }}
+                        >
+                          {LANGUAGES.map((l) => (
+                            <MenuItem key={l.value} value={l.value}>{l.label}</MenuItem>
+                          ))}
+                        </TextField>
+                        <Button
+                          variant="outlined"
+                          color="success"
+                          size="small"
+                          startIcon={runningCode ? <CircularProgress size={14} color="inherit" /> : <PlayArrow fontSize="small" />}
+                          disabled={runningCode}
+                          onClick={handleRunCode}
+                          sx={{ height: 40, whiteSpace: 'nowrap' }}
+                        >
+                          {runningCode ? 'Running...' : 'Run Code'}
+                        </Button>
+                      </Stack>
                     </Box>
 
                     {activeChallenge?.prompt && (
@@ -337,6 +391,58 @@ function CandidateAssessmentPage() {
                         outline: 'none',
                       }}
                     />
+
+                    <TextField
+                      label="Custom Input (stdin — optional)"
+                      size="small"
+                      fullWidth
+                      multiline
+                      rows={2}
+                      value={stdinInput}
+                      onChange={(e) => setStdinInput(e.target.value)}
+                      placeholder="Enter test input to pass to your program..."
+                      sx={{ mt: 2 }}
+                    />
+
+                    {runResult && (
+                      <Box
+                        sx={{
+                          mt: 1.5,
+                          p: 1.5,
+                          borderRadius: '8px',
+                          border: `1px solid ${runResult.success ? '#86efac' : '#fca5a5'}`,
+                          bgcolor: runResult.success ? '#f0fdf4' : '#fef2f2',
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                          <Typography variant="caption" fontWeight={700} color={runResult.success ? 'success.main' : 'error.main'}>
+                            {runResult.success ? 'Execution Succeeded' : 'Compilation / Runtime Error'}
+                            {runResult.durationMs != null ? ` (${runResult.durationMs} ms)` : ''}
+                          </Typography>
+                        </Box>
+                        {runResult.output && (
+                          <Box
+                            component="pre"
+                            sx={{ m: 0, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', color: '#18181b' }}
+                          >
+                            {runResult.output}
+                          </Box>
+                        )}
+                        {runResult.error && (
+                          <Box
+                            component="pre"
+                            sx={{ m: 0, mt: runResult.output ? 1 : 0, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', color: '#b91c1c' }}
+                          >
+                            {runResult.error}
+                          </Box>
+                        )}
+                        {!runResult.output && !runResult.error && (
+                          <Typography variant="caption" color="text.secondary">
+                            (Program exited with no output)
+                          </Typography>
+                        )}
+                      </Box>
+                    )}
                   </CardContent>
                 </Card>
               </Grid>

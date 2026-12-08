@@ -30,7 +30,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -131,6 +134,131 @@ public class AssignmentServiceImpl implements AssignmentService {
         return created.stream()
                 .map(assignmentMapper::toAssignmentResponse)
                 .toList();
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Integer> bulkAssignRoundInterviewers(
+            UUID hiringDriveId,
+            UUID roundId,
+            List<UUID> interviewerIds,
+            List<UUID> candidateIds,
+            String mode
+    ) {
+        if (interviewerIds == null || interviewerIds.isEmpty()) {
+            throw new IllegalArgumentException("At least one interviewer must be selected.");
+        }
+
+        Company company = securityService.getCurrentUserCompany();
+        HiringDrive hiringDrive = resolveCompanyHiringDrive(hiringDriveId, company.getId());
+        validateHiringDriveIsActive(hiringDrive);
+
+        InterviewRound round = roundRepository.findById(roundId)
+                .orElseThrow(() -> new ResourceNotFoundException("Interview round not found: " + roundId));
+        if (!round.getHiringDrive().getId().equals(hiringDriveId)) {
+            throw new ResourceNotFoundException("Interview round does not belong to this hiring drive");
+        }
+        if (!round.isRequiresInterviewer()) {
+            throw new IllegalArgumentException(
+                    "Round '" + round.getName() + "' (" + round.getRoundType() + ") does not require an interviewer.");
+        }
+
+        List<User> interviewers = new ArrayList<>();
+        for (UUID interviewerId : interviewerIds) {
+            User interviewer = userRepository.findById(interviewerId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Interviewer not found with id: " + interviewerId));
+            validateInterviewerRole(interviewer, interviewerId);
+            validateInterviewerBelongsToCompany(interviewer, company.getId(), interviewerId);
+            interviewers.add(interviewer);
+        }
+
+        List<Candidate> allDriveCandidates = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId);
+        Set<UUID> filterIds = (candidateIds != null && !candidateIds.isEmpty()) ? new HashSet<>(candidateIds) : null;
+        List<Candidate> targetCandidates = allDriveCandidates.stream()
+                .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getStatus() != CandidateStatus.SELECTED)
+                .filter(c -> filterIds == null || filterIds.contains(c.getId()))
+                .toList();
+
+        List<InterviewerAssignment> existingRoundAssignments = assignmentRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId).stream()
+                .filter(a -> a.getInterviewRound() != null && a.getInterviewRound().getId().equals(roundId))
+                .toList();
+        Set<UUID> candidatesAlreadyAssignedInRound = new HashSet<>();
+        for (InterviewerAssignment a : existingRoundAssignments) {
+            if (a.getCandidate() != null) {
+                candidatesAlreadyAssignedInRound.add(a.getCandidate().getId());
+            }
+        }
+
+        boolean panelMode = "ALL_TO_EACH".equalsIgnoreCase(mode);
+        int assignedCandidates = 0;
+        int assignmentsCreated = 0;
+        int skipped = 0;
+        int rrIndex = 0;
+
+        for (Candidate candidate : targetCandidates) {
+            if (!panelMode && candidatesAlreadyAssignedInRound.contains(candidate.getId())) {
+                skipped++;
+                continue;
+            }
+
+            List<User> assignedForCandidate = panelMode
+                    ? interviewers
+                    : List.of(interviewers.get(rrIndex++ % interviewers.size()));
+
+            boolean anyCreatedForCandidate = false;
+            for (User interviewer : assignedForCandidate) {
+                if (assignmentRepository.existsByHiringDriveIdAndInterviewRoundIdAndInterviewerIdAndCandidateId(
+                        hiringDriveId, roundId, interviewer.getId(), candidate.getId())) {
+                    continue;
+                }
+
+                InterviewerAssignment assignment = new InterviewerAssignment();
+                assignment.setHiringDrive(hiringDrive);
+                assignment.setInterviewRound(round);
+                assignment.setInterviewer(interviewer);
+                assignment.setCandidate(candidate);
+                assignmentRepository.save(assignment);
+                assignmentsCreated++;
+                anyCreatedForCandidate = true;
+
+                boolean sessionExists = sessionRepository
+                        .findByInterviewerIdAndCandidateIdAndInterviewRoundId(
+                                interviewer.getId(), candidate.getId(), roundId)
+                        .isPresent();
+                if (!sessionExists) {
+                    InterviewSession session = new InterviewSession();
+                    session.setInterviewer(interviewer);
+                    session.setCandidate(candidate);
+                    session.setInterviewRound(round);
+                    session.setStatus(SessionStatus.PENDING);
+                    sessionRepository.save(session);
+                }
+            }
+
+            if (anyCreatedForCandidate) {
+                assignedCandidates++;
+                boolean updated = false;
+                if (candidate.getStatus() == CandidateStatus.IMPORTED) {
+                    candidate.setStatus(CandidateStatus.ASSIGNED);
+                    updated = true;
+                }
+                if (candidate.getCurrentRound() == null || round.getRoundOrder() > candidate.getCurrentRound().getRoundOrder()) {
+                    candidate.setCurrentRound(round);
+                    updated = true;
+                }
+                if (updated) {
+                    candidateRepository.save(candidate);
+                }
+            } else {
+                skipped++;
+            }
+        }
+
+        return Map.of(
+                "assignedCandidates", assignedCandidates,
+                "assignmentsCreated", assignmentsCreated,
+                "skippedAlreadyAssigned", skipped
+        );
     }
 
     @Override

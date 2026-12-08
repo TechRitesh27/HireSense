@@ -19,11 +19,13 @@ public class AiResumeExtractor {
 
     static final String SYSTEM_PROMPT =
             "Extract skills and projects from resume text. " +
-            "Return JSON with 'primarySkills' array (core/primary technical skills which match the candidate profile and seems as mostly matched to him), " +
-            "'secondarySkills' array (secondary/supporting skills other than primary. Primary skills should be limited but highly related ), " +
-            "and 'projects' array (each with 'name', 'techStack', 'description'). " +
+            "Return JSON with 'primarySkills' array (top 5 to 8 core technical skills most relevant to the candidate's main experience), " +
+            "'secondarySkills' array (supporting tools/technologies not already in primarySkills), " +
+            "and 'projects' array (maximum 3 to 4 distinct projects; NEVER split bullet points of the same project into separate projects). " +
+            "Each project must have a short 'name' (3-6 words), 'techStack' (only technologies used in that project), " +
+            "and a concise 1-2 sentence 'description'. " +
             "Example: { \"primarySkills\": [...], \"secondarySkills\": [...], \"projects\": [...] }. " +
-            "Do not include candidate name, email, or phone number. Also don't add any extra skills by your own.";
+            "Do not include candidate name, email, or phone number. Do not invent skills not present in the resume.";
 
     private static final List<String> KNOWN_SKILLS = List.of(
             "Java", "Spring Boot", "Spring", "Hibernate", "JPA", "Python", "Django", "Flask", "FastAPI",
@@ -91,26 +93,72 @@ public class AiResumeExtractor {
         List<ResumeExtractionResult.ProjectData> projects = new ArrayList<>();
         String[] lines = text.split("\\r?\\n");
         boolean inProjects = false;
+        String currentTitle = null;
+        StringBuilder currentDesc = new StringBuilder();
+
         for (String rawLine : lines) {
             String line = rawLine.trim();
             if (line.isEmpty()) continue;
             String lower = line.toLowerCase();
-            if (lower.matches("^(academic\\s+|personal\\s+|key\\s+)?projects?:?$")) {
+
+            if (lower.matches("^(academic\\s+|personal\\s+|key\\s+|major\\s+)?projects?:?$")) {
                 inProjects = true;
                 continue;
             }
-            if (inProjects && lower.matches("^(education|experience|skills|certifications|achievements|summary|declaration):?$")) {
+            if (inProjects && lower.matches("^(education|work\\s+experience|experience|skills|technical\\s+skills|certifications|achievements|summary|declaration|languages):?$")) {
                 break;
             }
-            if (inProjects && line.length() >= 8 && projects.size() < 4) {
-                String clean = line.replaceFirst("^[•\\-*\\d.)]+\\s*", "");
-                if (clean.length() >= 5) {
-                    String title = clean.length() > 70 ? clean.substring(0, 67) + "..." : clean;
-                    projects.add(new ResumeExtractionResult.ProjectData(title, fallbackStack, clean));
+            if (!inProjects) continue;
+
+            boolean isBullet = line.matches("^[•\\-*\\u2022]\\s*.*");
+            String clean = line.replaceFirst("^[•\\-*\\u2022\\d.)]+\\s*", "").trim();
+            if (clean.length() < 4) continue;
+
+            // A short non-bullet line (or a numbered header) starts a new project; bullets append to current project
+            boolean looksLikeTitle = !isBullet && clean.length() <= 85 && (
+                    currentTitle == null || currentDesc.length() > 0 || line.matches("^\\d+[.)]\\s+.*")
+            );
+
+            if (looksLikeTitle) {
+                if (currentTitle != null && projects.size() < 4) {
+                    projects.add(buildProjectData(currentTitle, currentDesc.toString(), fallbackStack));
                 }
+                if (projects.size() >= 4) {
+                    currentTitle = null;
+                    break;
+                }
+                currentTitle = clean.length() > 65 ? clean.substring(0, 62) + "..." : clean;
+                currentDesc.setLength(0);
+            } else if (currentTitle != null && currentDesc.length() < 260) {
+                if (currentDesc.length() > 0) currentDesc.append(" ");
+                currentDesc.append(clean);
             }
         }
+
+        if (currentTitle != null && projects.size() < 4) {
+            projects.add(buildProjectData(currentTitle, currentDesc.toString(), fallbackStack));
+        }
         return projects;
+    }
+
+    private ResumeExtractionResult.ProjectData buildProjectData(
+            String title,
+            String desc,
+            List<String> fallbackStack
+    ) {
+        String combined = (title + " " + desc).trim();
+        List<String> projectStack = new ArrayList<>();
+        for (String skill : KNOWN_SKILLS) {
+            Pattern p = Pattern.compile("(?i)(?<![a-zA-Z0-9])" + Pattern.quote(skill) + "(?![a-zA-Z0-9])");
+            if (p.matcher(combined).find()) {
+                projectStack.add(skill);
+            }
+        }
+        if (projectStack.isEmpty() && fallbackStack != null) {
+            projectStack = fallbackStack.stream().limit(3).toList();
+        }
+        String finalDesc = desc.isBlank() ? title : (desc.length() > 260 ? desc.substring(0, 257) + "..." : desc);
+        return new ResumeExtractionResult.ProjectData(title, projectStack, finalDesc);
     }
 
     private boolean isEmpty(ResumeExtractionResult result) {
@@ -140,6 +188,7 @@ public class AiResumeExtractor {
                 ? List.of()
                 : result.projects().stream()
                         .filter(p -> p != null && p.name() != null && !p.name().isBlank())
+                        .limit(4)
                         .toList();
 
         return new ResumeExtractionResult(filteredPrimarySkills, filteredSecondarySkills, filteredProjects);

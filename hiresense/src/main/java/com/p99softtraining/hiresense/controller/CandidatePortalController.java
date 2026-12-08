@@ -16,6 +16,7 @@ import com.p99softtraining.hiresense.exception.ResourceAlreadyExistsException;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.mapper.CandidateMapper;
 import com.p99softtraining.hiresense.repository.*;
+import com.p99softtraining.hiresense.service.CodeRunnerService;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import jakarta.validation.Valid;
@@ -29,6 +30,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 
 @RestController
@@ -47,7 +49,15 @@ public class CandidatePortalController {
     private final RoundAssessmentRepository assessmentRepository;
     private final AssessmentSubmissionRepository submissionRepository;
     private final EvaluationResultRepository evaluationResultRepository;
+    private final CodeRunnerService codeRunnerService;
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @org.springframework.beans.factory.annotation.Value("${app.timezone:Asia/Kolkata}")
+    private String appTimezone;
+
+    private LocalDateTime currentLocalTime() {
+        return LocalDateTime.now(ZoneId.of(appTimezone));
+    }
 
     @GetMapping("/profile")
     @PreAuthorize("hasRole('CANDIDATE')")
@@ -400,7 +410,7 @@ public class CandidatePortalController {
         long remainingSeconds = duration * 60L;
         if (round.getScheduledAt() != null) {
             LocalDateTime end = round.getScheduledAt().plusMinutes(duration);
-            remainingSeconds = Math.max(0L, java.time.temporal.ChronoUnit.SECONDS.between(LocalDateTime.now(), end));
+            remainingSeconds = Math.max(0L, java.time.temporal.ChronoUnit.SECONDS.between(currentLocalTime(), end));
         }
 
         SaveAssessmentRequest parsed = objectMapper.readValue(assessment.getQuestionsJson(), SaveAssessmentRequest.class);
@@ -450,7 +460,7 @@ public class CandidatePortalController {
 
         int duration = assessment.getDurationMinutes() != null ? assessment.getDurationMinutes() : 30;
         if (round.getScheduledAt() != null) {
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = currentLocalTime();
             LocalDateTime start = round.getScheduledAt();
             LocalDateTime endWithGrace = start.plusMinutes(duration).plusSeconds(60);
             if (now.isBefore(start)) {
@@ -530,11 +540,30 @@ public class CandidatePortalController {
         ));
     }
 
+    @PostMapping("/assessments/{roundId}/run")
+    @PreAuthorize("hasRole('CANDIDATE')")
+    public ResponseEntity<Map<String, Object>> runCandidateCode(
+            @PathVariable UUID roundId,
+            @RequestBody Map<String, String> payload
+    ) {
+        User user = securityService.getCurrentUser();
+        RoundAssessment assessment = assessmentRepository.findByInterviewRoundId(roundId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
+        InterviewRound round = assessment.getInterviewRound();
+        Candidate candidate = resolveCandidateForDrive(user.getEmail(), round.getHiringDrive().getId());
+        ensureEligibleForRound(candidate, round);
+
+        String language = payload.getOrDefault("language", "java");
+        String code = payload.getOrDefault("code", "");
+        String stdin = payload.getOrDefault("stdin", "");
+        return ResponseEntity.ok(codeRunnerService.run(language, code, stdin));
+    }
+
     private String resolveWindowStatus(InterviewRound round, int durationMinutes) {
         if (round.getScheduledAt() == null) {
             return "OPEN";
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = currentLocalTime();
         LocalDateTime start = round.getScheduledAt();
         LocalDateTime end = start.plusMinutes(durationMinutes);
         if (now.isBefore(start)) {

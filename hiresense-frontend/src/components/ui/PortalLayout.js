@@ -17,6 +17,15 @@ import {
   Divider,
   useMediaQuery,
   useTheme,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  Button,
+  Stack,
+  Alert,
+  CircularProgress,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -25,6 +34,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { getMyProfile, updateMyProfile } from '../../api/userApi';
 import { tokens } from '../../theme/theme';
 
 const DRAWER_WIDTH = 248;
@@ -40,7 +50,7 @@ function PortalLayout({
   avatarFallback = 'U',
   children,
 }) {
-  const { user, logoutUser } = useAuth();
+  const { user, logoutUser, updateUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const theme = useTheme();
@@ -48,6 +58,67 @@ function PortalLayout({
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileData, setProfileData] = useState(null);
+  const [fullNameInput, setFullNameInput] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [profileSuccess, setProfileSuccess] = useState('');
+
+  const openProfileDialog = async () => {
+    setAnchorEl(null);
+    setProfileOpen(true);
+    setProfileError('');
+    setProfileSuccess('');
+    setCurrentPassword('');
+    setNewPassword('');
+    setFullNameInput(user?.fullName || '');
+    setProfileLoading(true);
+    try {
+      const res = await getMyProfile();
+      setProfileData(res.data);
+      setFullNameInput(res.data?.fullName || '');
+    } catch {
+      setProfileData(user);
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setProfileError('');
+    setProfileSuccess('');
+    if (!fullNameInput.trim()) {
+      setProfileError('Full name is required.');
+      return;
+    }
+    if (newPassword && newPassword.length < 6) {
+      setProfileError('New password must be at least 6 characters.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const res = await updateMyProfile({
+        fullName: fullNameInput.trim(),
+        currentPassword: newPassword ? currentPassword : null,
+        newPassword: newPassword || null,
+      });
+      setProfileData(res.data);
+      updateUser(res.data);
+      setCurrentPassword('');
+      setNewPassword('');
+      setProfileSuccess('Profile updated successfully.');
+    } catch (err) {
+      const msg = err.response?.data?.message || err.response?.data || 'Failed to update profile.';
+      setProfileError(typeof msg === 'string' ? msg : 'Failed to update profile.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const handleLogout = () => {
     setAnchorEl(null);
@@ -305,12 +376,12 @@ function PortalLayout({
               transformOrigin={{ horizontal: 'right', vertical: 'top' }}
               anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
             >
-              <MenuItem disabled>
+              <MenuItem onClick={openProfileDialog}>
                 <ListItemIcon>
                   <PersonOutline fontSize="small" />
                 </ListItemIcon>
                 <Typography variant="body2" sx={{ color: tokens.textPrimary }}>
-                  {user?.fullName || portalLabel}
+                  My Profile ({user?.fullName || portalLabel})
                 </Typography>
               </MenuItem>
               <Divider />
@@ -337,6 +408,83 @@ function PortalLayout({
           {children}
         </Box>
       </Box>
+
+      {/* Account Profile View & Edit Dialog */}
+      <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>My Profile</DialogTitle>
+        <Box component="form" onSubmit={handleSaveProfile} noValidate>
+          <DialogContent>
+            {profileLoading ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
+                <CircularProgress size={24} />
+              </Box>
+            ) : (
+              <Stack spacing={2} sx={{ mt: 0.5 }}>
+                {profileError && <Alert severity="error">{profileError}</Alert>}
+                {profileSuccess && <Alert severity="success">{profileSuccess}</Alert>}
+
+                <TextField
+                  label="Full Name *"
+                  size="small"
+                  fullWidth
+                  value={fullNameInput}
+                  onChange={(e) => setFullNameInput(e.target.value)}
+                />
+                <TextField
+                  label="Email"
+                  size="small"
+                  fullWidth
+                  disabled
+                  value={profileData?.email || user?.email || ''}
+                />
+                <TextField
+                  label="Role"
+                  size="small"
+                  fullWidth
+                  disabled
+                  value={(profileData?.role || user?.role || '').replace('_', ' ')}
+                />
+                {(profileData?.companyName || user?.companyName) && (
+                  <TextField
+                    label="Company"
+                    size="small"
+                    fullWidth
+                    disabled
+                    value={profileData?.companyName || user?.companyName}
+                  />
+                )}
+
+                <Divider />
+                <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                  CHANGE PASSWORD (OPTIONAL)
+                </Typography>
+                <TextField
+                  label="Current Password"
+                  type="password"
+                  size="small"
+                  fullWidth
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+                <TextField
+                  label="New Password (min 6 chars)"
+                  type="password"
+                  size="small"
+                  fullWidth
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </Stack>
+            )}
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={() => setProfileOpen(false)}>Close</Button>
+            <Button type="submit" variant="contained" disabled={profileLoading || profileSaving}>
+              {profileSaving ? 'Saving...' : 'Save Profile'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
     </Box>
   );
 }

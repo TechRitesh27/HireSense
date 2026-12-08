@@ -305,7 +305,7 @@ function CandidatePortalPage() {
                                       </Button>
                                     )
                                   ) : isAssessmentRound ? (
-                                    <Chip label="Test pending setup by recruiter" size="small" color="warning" variant="outlined" />
+                                    <Chip label="Upcoming" size="small" color="default" variant="outlined" />
                                   ) : null}
                                   {r.deliveryMode !== 'OFFLINE' && r.meetingLink && (
                                     <Button
@@ -322,9 +322,11 @@ function CandidatePortalPage() {
                                   )}
                                 </Stack>
                               </Box>
-                              {r.scheduledAt && (
+                              {(r.scheduledAt || linkedAssessment?.durationMinutes) && (
                                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                                  Scheduled: {String(r.scheduledAt).replace('T', ' ').slice(0, 16)}
+                                  {r.scheduledAt ? `Scheduled: ${String(r.scheduledAt).replace('T', ' ').slice(0, 16)}` : ''}
+                                  {r.scheduledAt && linkedAssessment?.durationMinutes ? ' · ' : ''}
+                                  {linkedAssessment?.durationMinutes ? `Duration: ${linkedAssessment.durationMinutes} min` : ''}
                                 </Typography>
                               )}
                               {r.deliveryMode === 'OFFLINE' && r.venueAddress && (
@@ -340,53 +342,6 @@ function CandidatePortalPage() {
                             </Box>
                             );
                           })}
-                        </Stack>
-                      </Box>
-                    )}
-
-                    {app.assessments?.length > 0 && (
-                      <Box sx={{ mt: 2 }}>
-                        <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                          ONLINE ASSESSMENTS
-                        </Typography>
-                        <Stack spacing={1}>
-                          {app.assessments.map((a) => (
-                            <Box
-                              key={a.roundId}
-                              sx={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                p: 1.25,
-                                borderRadius: 2,
-                                border: '1px solid #e4e4e7',
-                              }}
-                            >
-                              <Box>
-                                <Typography variant="body2" fontWeight={600}>{a.title}</Typography>
-                                <Typography variant="caption" color="text.secondary">
-                                  {a.roundName} · {a.durationMinutes} min
-                                  {a.scheduledAt ? ` · Slot: ${String(a.scheduledAt).replace('T', ' ').slice(0, 16)}` : ''}
-                                </Typography>
-                              </Box>
-                              {a.submitted ? (
-                                <StatusBadge label="Submitted" variant="success" />
-                              ) : a.windowStatus === 'UPCOMING' ? (
-                                <Chip label="Not Open Yet" size="small" color="info" variant="outlined" />
-                              ) : a.windowStatus === 'CLOSED' ? (
-                                <Chip label="Time Slot Closed" size="small" color="default" variant="outlined" />
-                              ) : (
-                                <Button
-                                  size="small"
-                                  variant="contained"
-                                  startIcon={<Code fontSize="small" />}
-                                  onClick={() => navigate(`/candidate/assessments/${a.roundId}`)}
-                                >
-                                  Start Test
-                                </Button>
-                              )}
-                            </Box>
-                          ))}
                         </Stack>
                       </Box>
                     )}

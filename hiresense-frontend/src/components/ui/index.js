@@ -5,3 +5,4 @@ export { default as EmptyState } from './EmptyState';
 export { DonutChartCard, BarChartCard } from './MiniCharts';
 export { default as EducationExperienceSection } from './EducationExperienceSection';
 export { default as ResumePreviewDialog } from './ResumePreviewDialog';
+export { default as DriveNavHeader } from './DriveNavHeader';

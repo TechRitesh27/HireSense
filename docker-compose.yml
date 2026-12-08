@@ -57,6 +57,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-noreply@hireflow.local}
       STORAGE_TYPE: ${STORAGE_TYPE:-local}
       RESUME_UPLOAD_DIR: /app/uploads/resumes
+      TZ: ${TZ:-Asia/Kolkata}
       AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
       AWS_REGION: ${AWS_REGION:-ap-south-1}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}

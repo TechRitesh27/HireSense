@@ -23,11 +23,16 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  const updateUser = useCallback((userData) => {
+    localStorage.setItem('hiresense_user', JSON.stringify(userData));
+    setUser(userData);
+  }, []);
+
   const isAuthenticated = Boolean(token);
   const role = user?.role || null;
 
   return (
-    <AuthContext.Provider value={{ token, user, role, isAuthenticated, loginUser, logoutUser }}>
+    <AuthContext.Provider value={{ token, user, role, isAuthenticated, loginUser, logoutUser, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

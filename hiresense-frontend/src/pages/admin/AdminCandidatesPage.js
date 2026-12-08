@@ -3,18 +3,18 @@ import {
   Box, Typography, Button, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Paper, Chip, Dialog,
   DialogTitle, DialogContent, DialogActions, TextField, Stack,
-  CircularProgress, Alert, IconButton, Tooltip, Breadcrumbs,
-  Link, Select, MenuItem, InputLabel, FormControl, OutlinedInput,
+  CircularProgress, Alert, IconButton, Tooltip,
+  Select, MenuItem, InputLabel, FormControl, OutlinedInput,
   Avatar, ListItemAvatar, ListItemText, Tabs, Tab, Collapse,
 } from '@mui/material';
 import {
-  Add, Upload, PersonAddAlt, MeetingRoom, EmojiEvents, OpenInNew, Link as LinkIcon, Insights, FilterList, Visibility, Edit, DeleteOutline, Refresh, UploadFile, Restore,
+  Add, Upload, PersonAddAlt, OpenInNew, Link as LinkIcon, FilterList, Visibility, Edit, DeleteOutline, Refresh, UploadFile, Restore,
 } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { ResumePreviewDialog } from '../../components/ui';
+import { ResumePreviewDialog, DriveNavHeader } from '../../components/ui';
 import { getCandidates, createCandidate, updateCandidate, deleteCandidate, recalculateAtsScores, uploadCandidatesExcel, importCandidatesFromUrl, bulkAtsFilter, reopenCandidate } from '../../api/candidateApi';
 import { uploadPublicResume } from '../../api/publicApi';
 import { assignInterviewers } from '../../api/assignmentApi';
@@ -407,31 +407,17 @@ function AdminCandidatesPage() {
 
   return (
     <AdminLayout>
-      {/* Breadcrumb */}
-      <Breadcrumbs sx={{ mb: 2 }}>
-        <Link component="button" variant="body2" underline="hover" onClick={() => navigate('/admin/hiring-drives')}>
-          Hiring Drives
-        </Link>
-        <Typography variant="body2" color="text.primary">Candidates</Typography>
-      </Breadcrumbs>
+      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="candidates" />
 
-      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-        <Typography variant="h5">Candidates</Typography>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          <Button variant="outlined" startIcon={<Insights />} onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/operations`)}>
-            Operations
-          </Button>
-          <Button variant="outlined" startIcon={<MeetingRoom />} onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/rounds`)}>
-            Manage Rounds
-          </Button>
-          <Button variant="outlined" startIcon={<EmojiEvents />} onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/rankings`)}>
-            Rankings
-          </Button>
+      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: { xs: 'wrap', sm: 'nowrap' }, gap: 1.5 }}>
+        <Typography variant="h5" noWrap>Candidates</Typography>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'nowrap', alignItems: 'center', flexShrink: 0 }}>
           <Button
             variant={filtersOpen || activeFilterCount > 0 ? 'contained' : 'outlined'}
             color={filtersOpen || activeFilterCount > 0 ? 'secondary' : 'inherit'}
             startIcon={<FilterList />}
             onClick={() => setFiltersOpen((v) => !v)}
+            sx={{ whiteSpace: 'nowrap' }}
           >
             {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters & ATS'}
           </Button>
@@ -439,6 +425,7 @@ function AdminCandidatesPage() {
             variant="contained"
             startIcon={<Add />}
             onClick={() => { setEditingCandidate(null); reset({}); setAddMode('manual'); setImportUrlError(''); setAddOpen(true); }}
+            sx={{ whiteSpace: 'nowrap' }}
           >
             Add Candidates
           </Button>

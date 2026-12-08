@@ -9,6 +9,7 @@ import com.p99softtraining.hiresense.dto.request.ResendOtpRequest;
 import com.p99softtraining.hiresense.dto.request.ResetPasswordRequest;
 import com.p99softtraining.hiresense.dto.request.SelfRegisterCompanyRequest;
 import com.p99softtraining.hiresense.dto.request.SelfRegisterUserRequest;
+import com.p99softtraining.hiresense.dto.request.UpdateProfileRequest;
 import com.p99softtraining.hiresense.dto.response.AuthResponse;
 import com.p99softtraining.hiresense.dto.response.UserResponse;
 
@@ -34,4 +35,8 @@ public interface UserService {
     UserResponse createInterviewer(CreateUserRequest request);
 
     java.util.List<UserResponse> getInterviewersForCurrentCompany();
+
+    UserResponse getMyProfile();
+
+    UserResponse updateMyProfile(UpdateProfileRequest request);
 }

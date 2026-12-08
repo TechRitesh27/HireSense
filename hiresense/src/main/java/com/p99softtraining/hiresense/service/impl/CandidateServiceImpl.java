@@ -454,11 +454,18 @@ public class CandidateServiceImpl implements CandidateService {
             roundHistory.add(row);
         }
 
+        CandidateResponse mapped = candidateMapper.toResponse(candidate);
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("candidateId", candidate.getId());
         resp.put("fullName", candidate.getFullName());
         resp.put("email", candidate.getEmail());
         resp.put("status", candidate.getStatus().name());
+        resp.put("experienceType", mapped.getExperienceType());
+        resp.put("experienceYears", mapped.getExperienceYears());
+        resp.put("currentCompany", mapped.getCurrentCompany());
+        resp.put("currentRole", mapped.getCurrentRole());
+        resp.put("experiences", mapped.getExperiences() != null ? mapped.getExperiences() : List.of());
+        resp.put("educations", mapped.getEducations() != null ? mapped.getEducations() : List.of());
         resp.put("atsScore", atsScore);
         resp.put("currentRoundName", candidate.getCurrentRound() != null ? candidate.getCurrentRound().getName() : null);
         resp.put("eliminatedRoundName", candidate.getEliminatedRoundName());

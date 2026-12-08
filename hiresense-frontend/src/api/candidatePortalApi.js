@@ -24,6 +24,9 @@ export const getAssessmentForCandidate = (roundId) =>
 export const submitAssessment = (roundId, payload) =>
   axiosInstance.post(`/candidate-portal/assessments/${roundId}/submit`, payload);
 
+export const runCandidateCode = (roundId, payload) =>
+  axiosInstance.post(`/candidate-portal/assessments/${roundId}/run`, payload);
+
 export const saveRoundAssessment = (hiringDriveId, roundId, data) =>
   axiosInstance.post(`/hiring-drives/${hiringDriveId}/rounds/${roundId}/assessment`, data);
 

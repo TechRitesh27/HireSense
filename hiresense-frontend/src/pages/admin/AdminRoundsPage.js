@@ -2,16 +2,20 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Button, Card, CardContent, Chip, Stack, Alert,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, MenuItem, CircularProgress, Breadcrumbs,
+  TextField, MenuItem, CircularProgress,
   Link, Divider, FormControlLabel, Checkbox, Grid,
+  Select, InputLabel, FormControl, OutlinedInput, Avatar, ListItemAvatar, ListItemText,
 } from '@mui/material';
-import { Add, MeetingRoom, Email, Videocam, LocationOn, Edit, DeleteOutline, AutoAwesome, Code } from '@mui/icons-material';
+import { Add, MeetingRoom, Email, Videocam, LocationOn, Edit, DeleteOutline, AutoAwesome, Code, PersonAddAlt } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import { DriveNavHeader } from '../../components/ui';
 import { ToastBridge } from '../../context/ToastContext';
 import { getRounds, createRound, updateRound, deleteRound, recordBulkRoundScores, inviteCandidatesToRound } from '../../api/roundApi';
 import { getCandidates } from '../../api/candidateApi';
+import { getInterviewers } from '../../api/userApi';
+import { getAssignmentsForDrive, bulkAssignRoundInterviewers } from '../../api/assignmentApi';
 import { saveRoundAssessment, getRoundAssessment, generateRoundAssessment, getRoundSubmissions } from '../../api/candidatePortalApi';
 
 const ROUND_TYPE_COLORS = {
@@ -36,7 +40,6 @@ const DEFAULT_CAPABILITIES = {
 
 function AdminRoundsPage() {
   const { hiringDriveId } = useParams();
-  const navigate = useNavigate();
 
   const [rounds, setRounds] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,6 +77,17 @@ function AdminRoundsPage() {
   const [roundSubmissions, setRoundSubmissions] = useState({});
   const [viewSubmission, setViewSubmission] = useState(null);
   const [newlyCreatedRound, setNewlyCreatedRound] = useState(null);
+
+  // Bulk Assign Interviewers state
+  const [assignRound, setAssignRound] = useState(null);
+  const [assignLoading, setAssignLoading] = useState(false);
+  const [assignSubmitting, setAssignSubmitting] = useState(false);
+  const [interviewers, setInterviewers] = useState([]);
+  const [selectedInterviewerIds, setSelectedInterviewerIds] = useState([]);
+  const [assignScope, setAssignScope] = useState('UNASSIGNED'); // 'UNASSIGNED' | 'SELECTED'
+  const [assignMode, setAssignMode] = useState('ROUND_ROBIN'); // 'ROUND_ROBIN' | 'ALL_TO_EACH'
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
+  const [alreadyAssignedIds, setAlreadyAssignedIds] = useState(new Set());
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
     defaultValues: {
@@ -352,14 +366,63 @@ function AdminRoundsPage() {
     }
   };
 
+  const openBulkAssignDialog = async (round) => {
+    setAssignRound(round);
+    setAssignLoading(true);
+    setSelectedInterviewerIds([]);
+    setSelectedCandidateIds([]);
+    setAssignScope('UNASSIGNED');
+    setAssignMode('ROUND_ROBIN');
+    try {
+      const [ivRes, candRes, assignRes] = await Promise.all([
+        getInterviewers(),
+        getCandidates(hiringDriveId),
+        getAssignmentsForDrive(hiringDriveId),
+      ]);
+      setInterviewers(ivRes.data || []);
+      const eligible = (candRes.data || []).filter(
+        (c) => c.status !== 'REJECTED' && c.status !== 'SELECTED'
+      );
+      setDriveCandidates(eligible);
+      const assignedSet = new Set(
+        (assignRes.data || [])
+          .filter((a) => String(a.interviewRoundId) === String(round.id))
+          .map((a) => a.candidateId)
+      );
+      setAlreadyAssignedIds(assignedSet);
+    } catch {
+      setError('Failed to load interviewers or candidates for this round.');
+    } finally {
+      setAssignLoading(false);
+    }
+  };
+
+  const handleConfirmBulkAssign = async () => {
+    if (!assignRound || selectedInterviewerIds.length === 0) return;
+    setAssignSubmitting(true);
+    setError('');
+    try {
+      const res = await bulkAssignRoundInterviewers(hiringDriveId, assignRound.id, {
+        interviewerIds: selectedInterviewerIds,
+        candidateIds: assignScope === 'SELECTED' ? selectedCandidateIds : [],
+        mode: assignMode,
+      });
+      const { assignedCandidates = 0, assignmentsCreated = 0, skippedAlreadyAssigned = 0 } = res.data || {};
+      setScoreSuccess(
+        `Assigned ${assignedCandidates} candidate(s) (${assignmentsCreated} assignment(s)) for "${assignRound.name}"` +
+        (skippedAlreadyAssigned > 0 ? ` · ${skippedAlreadyAssigned} already assigned skipped.` : '.')
+      );
+      setAssignRound(null);
+    } catch (err) {
+      setError(err.response?.data?.message || err.response?.data || 'Failed to assign interviewers.');
+    } finally {
+      setAssignSubmitting(false);
+    }
+  };
+
   return (
     <AdminLayout>
-      <Breadcrumbs sx={{ mb: 2 }}>
-        <Link component="button" variant="body2" underline="hover" onClick={() => navigate('/admin/hiring-drives')}>
-          Hiring Drives
-        </Link>
-        <Typography variant="body2" color="text.primary">Interview Rounds</Typography>
-      </Breadcrumbs>
+      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="rounds" />
 
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography variant="h5">Interview Rounds</Typography>
@@ -413,8 +476,9 @@ function AdminRoundsPage() {
             {newlyCreatedRound.requiresInterviewer && (
               <Button
                 size="small"
-                variant="outlined"
-                onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}
+                variant="contained"
+                startIcon={<PersonAddAlt fontSize="small" />}
+                onClick={() => openBulkAssignDialog(newlyCreatedRound)}
               >
                 Assign Interviewers
               </Button>
@@ -497,6 +561,16 @@ function AdminRoundsPage() {
                     </Box>
                   </Box>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    {round.requiresInterviewer && (
+                      <Button
+                        size="small"
+                        variant="contained"
+                        startIcon={<PersonAddAlt fontSize="small" />}
+                        onClick={() => openBulkAssignDialog(round)}
+                      >
+                        Assign Interviewers
+                      </Button>
+                    )}
                     <Button
                       size="small"
                       variant="outlined"
@@ -583,7 +657,7 @@ function AdminRoundsPage() {
               </Grid>
               <Grid item xs={6}>
                 <TextField
-                  label="Cutoff Score (%)"
+                  label="Passing Score (%)"
                   type="number"
                   fullWidth
                   defaultValue={0}
@@ -594,7 +668,7 @@ function AdminRoundsPage() {
 
             <Box sx={{ p: 1.5, borderRadius: 1.5, border: '1px solid #e4e4e7' }}>
               <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                ROUND CAPABILITIES &amp; CONSTRAINTS
+                ROUND FORMAT &amp; OPTIONS
               </Typography>
               <Grid container>
                 <Grid item xs={12} sm={6}>
@@ -606,7 +680,7 @@ function AdminRoundsPage() {
                         onChange={(e) => setValue('requiresInterviewer', e.target.checked)}
                       />
                     }
-                    label={<Typography variant="body2">Requires Interviewer</Typography>}
+                    label={<Typography variant="body2">Interviewer Conducts This Round</Typography>}
                   />
                 </Grid>
                 <Grid item xs={12} sm={6}>
@@ -618,7 +692,7 @@ function AdminRoundsPage() {
                         onChange={(e) => setValue('requiresQuestionScreen', e.target.checked)}
                       />
                     }
-                    label={<Typography variant="body2">Question Screen</Typography>}
+                    label={<Typography variant="body2">Show Interview Questions</Typography>}
                   />
                 </Grid>
                 <Grid item xs={12} sm={6}>
@@ -630,7 +704,7 @@ function AdminRoundsPage() {
                         onChange={(e) => setValue('requiresCodingScreen', e.target.checked)}
                       />
                     }
-                    label={<Typography variant="body2">Coding Screen</Typography>}
+                    label={<Typography variant="body2">Show Coding Editor</Typography>}
                   />
                 </Grid>
                 <Grid item xs={12} sm={6}>
@@ -654,7 +728,7 @@ function AdminRoundsPage() {
                         onChange={(e) => setValue('isElimination', e.target.checked)}
                       />
                     }
-                    label={<Typography variant="body2">Elimination Round (auto-reject non-shortlisted candidates)</Typography>}
+                    label={<Typography variant="body2">Filter Round (auto-reject candidates who don&apos;t pass)</Typography>}
                   />
                 </Grid>
               </Grid>
@@ -784,7 +858,7 @@ function AdminRoundsPage() {
             <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'grey.50', border: '1px solid #e4e4e7' }}>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
                 <AutoAwesome fontSize="small" color="primary" />
-                <Typography variant="subtitle2">AI + Curated Question Generator (Optional)</Typography>
+                <Typography variant="subtitle2">Auto-Generate Questions (Optional)</Typography>
               </Stack>
               <Grid container spacing={1.5}>
                 <Grid item xs={12} sm={6}>
@@ -1061,6 +1135,126 @@ function AdminRoundsPage() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setViewSubmission(null)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Bulk Assign Interviewers Dialog */}
+      <Dialog open={Boolean(assignRound)} onClose={() => setAssignRound(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>Assign Interviewers — {assignRound?.name}</DialogTitle>
+        <DialogContent>
+          {assignLoading ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>
+          ) : (
+            <Stack spacing={2.5} sx={{ mt: 1 }}>
+              <Alert severity="info">
+                {driveCandidates.filter((c) => !alreadyAssignedIds.has(c.id)).length} unassigned eligible candidate(s)
+                {alreadyAssignedIds.size > 0 ? ` · ${alreadyAssignedIds.size} already assigned in this round` : ''}.
+              </Alert>
+
+              <FormControl fullWidth size="small">
+                <InputLabel>Target Candidates</InputLabel>
+                <Select
+                  label="Target Candidates"
+                  value={assignScope}
+                  onChange={(e) => setAssignScope(e.target.value)}
+                >
+                  <MenuItem value="UNASSIGNED">
+                    All unassigned eligible candidates ({driveCandidates.filter((c) => !alreadyAssignedIds.has(c.id)).length})
+                  </MenuItem>
+                  <MenuItem value="SELECTED">Select specific candidates</MenuItem>
+                </Select>
+              </FormControl>
+
+              {assignScope === 'SELECTED' && (
+                <FormControl fullWidth size="small">
+                  <InputLabel>Select Candidates</InputLabel>
+                  <Select
+                    multiple
+                    value={selectedCandidateIds}
+                    onChange={(e) => setSelectedCandidateIds(e.target.value)}
+                    input={<OutlinedInput label="Select Candidates" />}
+                    renderValue={(ids) => `${ids.length} candidate(s) selected`}
+                  >
+                    {driveCandidates.map((c) => (
+                      <MenuItem key={c.id} value={c.id}>
+                        <Checkbox checked={selectedCandidateIds.includes(c.id)} size="small" />
+                        <ListItemText
+                          primary={c.fullName}
+                          secondary={`${c.email}${alreadyAssignedIds.has(c.id) ? ' · Already assigned' : ''}`}
+                          primaryTypographyProps={{ variant: 'body2' }}
+                          secondaryTypographyProps={{ variant: 'caption' }}
+                        />
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
+
+              <FormControl fullWidth size="small">
+                <InputLabel>Select Interviewers *</InputLabel>
+                <Select
+                  multiple
+                  value={selectedInterviewerIds}
+                  onChange={(e) => setSelectedInterviewerIds(e.target.value)}
+                  input={<OutlinedInput label="Select Interviewers *" />}
+                  renderValue={(ids) =>
+                    ids
+                      .map((id) => interviewers.find((iv) => iv.id === id)?.fullName)
+                      .filter(Boolean)
+                      .join(', ')
+                  }
+                >
+                  {interviewers.map((iv) => (
+                    <MenuItem key={iv.id} value={iv.id}>
+                      <Checkbox checked={selectedInterviewerIds.includes(iv.id)} size="small" />
+                      <ListItemAvatar>
+                        <Avatar sx={{ width: 28, height: 28, fontSize: 12 }}>
+                          {iv.fullName?.charAt(0).toUpperCase()}
+                        </Avatar>
+                      </ListItemAvatar>
+                      <ListItemText
+                        primary={iv.fullName}
+                        secondary={iv.email}
+                        primaryTypographyProps={{ variant: 'body2' }}
+                        secondaryTypographyProps={{ variant: 'caption' }}
+                      />
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <FormControl fullWidth size="small">
+                <InputLabel>Distribution Mode</InputLabel>
+                <Select
+                  label="Distribution Mode"
+                  value={assignMode}
+                  onChange={(e) => setAssignMode(e.target.value)}
+                >
+                  <MenuItem value="ROUND_ROBIN">
+                    Distribute Evenly — 1 interviewer per candidate
+                  </MenuItem>
+                  <MenuItem value="ALL_TO_EACH">
+                    Panel Mode — Assign all selected interviewers to every candidate
+                  </MenuItem>
+                </Select>
+              </FormControl>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button variant="outlined" onClick={() => setAssignRound(null)}>Cancel</Button>
+          <Button
+            variant="contained"
+            disabled={
+              assignLoading ||
+              assignSubmitting ||
+              selectedInterviewerIds.length === 0 ||
+              (assignScope === 'SELECTED' && selectedCandidateIds.length === 0)
+            }
+            onClick={handleConfirmBulkAssign}
+          >
+            {assignSubmitting ? 'Assigning...' : 'Assign Interviewers'}
+          </Button>
         </DialogActions>
       </Dialog>
     </AdminLayout>

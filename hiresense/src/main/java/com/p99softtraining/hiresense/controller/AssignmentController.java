@@ -12,6 +12,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -34,6 +35,29 @@ public class AssignmentController {
         return new ResponseEntity<>(
                 assignmentService.assignInterviewers(hiringDriveId, candidateId, request),
                 HttpStatus.CREATED
+        );
+    }
+
+    @PostMapping("/api/v1/hiring-drives/{hiringDriveId}/rounds/{roundId}/assign-interviewers")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Map<String, Integer>> bulkAssignRoundInterviewers(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID roundId,
+            @RequestBody Map<String, Object> payload
+    ) {
+        @SuppressWarnings("unchecked")
+        List<String> interviewerStrs = (List<String>) payload.get("interviewerIds");
+        List<UUID> interviewerIds = interviewerStrs == null ? List.of()
+                : interviewerStrs.stream().map(UUID::fromString).toList();
+
+        @SuppressWarnings("unchecked")
+        List<String> candidateStrs = (List<String>) payload.get("candidateIds");
+        List<UUID> candidateIds = candidateStrs == null ? List.of()
+                : candidateStrs.stream().map(UUID::fromString).toList();
+
+        String mode = payload.get("mode") != null ? payload.get("mode").toString() : "ROUND_ROBIN";
+        return ResponseEntity.ok(
+                assignmentService.bulkAssignRoundInterviewers(hiringDriveId, roundId, interviewerIds, candidateIds, mode)
         );
     }
 

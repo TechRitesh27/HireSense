@@ -53,10 +53,11 @@ public class AssessmentController {
 
         assessment.setTitle(request.getTitle());
         assessment.setDurationMinutes(request.getDurationMinutes() != null ? request.getDurationMinutes() : 30);
-        assessment.setQuestionsJson(objectMapper.writeValueAsString(Map.of(
-                "mcqs", request.getMcqs() != null ? request.getMcqs() : java.util.List.of(),
-                "codingChallenge", request.getCodingChallenge() != null ? request.getCodingChallenge() : Map.of()
-        )));
+        java.util.Map<String, Object> jsonPayload = new java.util.LinkedHashMap<>();
+        jsonPayload.put("mcqs", request.getMcqs() != null ? request.getMcqs() : java.util.List.of());
+        jsonPayload.put("codingChallenge", request.getCodingChallenge() != null ? request.getCodingChallenge() : Map.of());
+        jsonPayload.put("codingChallenges", request.getCodingChallenges() != null ? request.getCodingChallenges() : java.util.List.of());
+        assessment.setQuestionsJson(objectMapper.writeValueAsString(jsonPayload));
 
         RoundAssessment saved = assessmentRepository.save(assessment);
         return ResponseEntity.ok(Map.of(
