@@ -529,7 +529,7 @@ public class CandidateServiceImpl implements CandidateService {
             }
             advanced++;
             if (sendEmail && targetRound != null && c.getEmail() != null && !c.getEmail().isBlank()) {
-                emailQueueService.enqueue(
+                emailQueueService.enqueueHiringEmail(
                         c.getId(), c.getEmail(), c.getFullName(),
                         "Shortlisted for " + targetRound.getName() + " — " + drive.getTitle(),
                         "Hi " + c.getFullName() + ",\n\nBased on your profile & ATS screening for " + drive.getTitle() +
@@ -548,7 +548,7 @@ public class CandidateServiceImpl implements CandidateService {
                 candidateRepository.save(c);
                 rejected++;
                 if (sendEmail && c.getEmail() != null && !c.getEmail().isBlank()) {
-                    emailQueueService.enqueue(
+                    emailQueueService.enqueueHiringEmail(
                             c.getId(), c.getEmail(), c.getFullName(),
                             "Application Update — " + drive.getTitle(),
                             "Hi " + c.getFullName() + ",\n\nThank you for applying to " + drive.getTitle() +

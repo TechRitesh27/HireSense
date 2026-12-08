@@ -22,6 +22,7 @@ function ActivateAccountPage() {
   const { loginUser } = useAuth();
 
   const inviteToken = searchParams.get('token') || '';
+  const isSelfRegistered = searchParams.get('registered') === '1';
   const [email, setEmail] = useState(searchParams.get('email') || '');
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -53,13 +54,15 @@ function ActivateAccountPage() {
       setError('Enter the 6-digit OTP sent to your email.');
       return;
     }
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.');
-      return;
+    if (!isSelfRegistered) {
+      if (newPassword.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
     }
 
     setLoading(true);
@@ -68,7 +71,7 @@ function ActivateAccountPage() {
         email: email.trim(),
         otpCode: otpCode.trim() || null,
         inviteToken: inviteToken || null,
-        newPassword,
+        newPassword: newPassword || null,
       });
       const { token, user } = res.data;
       loginUser(token, user);
@@ -77,6 +80,8 @@ function ActivateAccountPage() {
         navigate('/admin/hiring-drives', { replace: true });
       } else if (user.role === 'INTERVIEWER') {
         navigate('/interviewer/assignments', { replace: true });
+      } else if (user.role === 'CANDIDATE') {
+        navigate('/candidate/dashboard', { replace: true });
       } else {
         navigate('/', { replace: true });
       }
@@ -138,6 +143,11 @@ function ActivateAccountPage() {
           <CardContent sx={{ p: 4 }}>
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
             {info && <Alert severity="success" sx={{ mb: 2 }}>{info}</Alert>}
+            {isSelfRegistered && !inviteToken && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                A 6-digit verification OTP has been sent to <b>{email || 'your email'}</b>. Enter it below to verify your email and sign in.
+              </Alert>
+            )}
             {inviteToken && (
               <Alert severity="info" sx={{ mb: 2 }}>
                 Invite link detected. Set your password below to activate your account.
@@ -162,20 +172,24 @@ function ActivateAccountPage() {
                     onChange={(e) => setOtpCode(e.target.value)}
                   />
                 )}
-                <TextField
-                  label="New Password"
-                  type="password"
-                  fullWidth
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-                <TextField
-                  label="Confirm Password"
-                  type="password"
-                  fullWidth
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
+                {!isSelfRegistered && (
+                  <>
+                    <TextField
+                      label="New Password"
+                      type="password"
+                      fullWidth
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                    <TextField
+                      label="Confirm Password"
+                      type="password"
+                      fullWidth
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </>
+                )}
                 <Button type="submit" variant="contained" size="large" disabled={loading}>
                   {loading ? <CircularProgress size={20} color="inherit" /> : 'Verify & Activate Account'}
                 </Button>

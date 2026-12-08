@@ -18,7 +18,6 @@ public class ActivateAccountRequest {
 
     private String inviteToken;
 
-    @NotBlank(message = "New password is required")
     @Size(min = 6, message = "Password must be at least 6 characters")
     private String newPassword;
 }

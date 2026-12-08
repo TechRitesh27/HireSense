@@ -55,6 +55,9 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-noreply@hireflow.local}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-HireFlow}
+      HIRING_EMAILS_ENABLED: ${HIRING_EMAILS_ENABLED:-true}
       STORAGE_TYPE: ${STORAGE_TYPE:-local}
       RESUME_UPLOAD_DIR: /app/uploads/resumes
       TZ: ${TZ:-Asia/Kolkata}

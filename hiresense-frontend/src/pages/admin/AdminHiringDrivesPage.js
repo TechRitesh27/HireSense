@@ -82,6 +82,7 @@ function AdminHiringDrivesPage() {
         }));
       await createHiringDrive({
         ...data,
+        description: data.jobDescription || '',
         publishedToBoard: publishOnCreate,
         customFields: cleanedFields,
       });
@@ -225,15 +226,21 @@ function AdminHiringDrivesPage() {
         </Box>
       ) : (
         <Grid container spacing={2}>
-          {drives.map((drive) => (
+          {drives.map((drive) => {
+            const skills = (drive.requiredSkills || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const summaryText = drive.jobDescription || drive.description || 'No description provided.';
+            return (
             <Grid item xs={12} sm={6} md={4} key={drive.id}>
               <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                <CardContent sx={{ flex: 1 }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1, gap: 1 }}>
-                    <Typography variant="h6" fontWeight={600} sx={{ fontSize: '1rem' }}>
+                <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+                    <Typography variant="h6" fontWeight={600} sx={{ fontSize: '1rem', lineHeight: 1.3 }}>
                       {drive.title}
                     </Typography>
-                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', justifyContent: 'flex-end', flexShrink: 0 }}>
                       {drive.publishedToBoard && (
                         <Chip label="Public Post" color="primary" size="small" variant="outlined" />
                       )}
@@ -244,21 +251,50 @@ function AdminHiringDrivesPage() {
                       />
                     </Box>
                   </Box>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, minHeight: 40 }}>
-                    {drive.description || 'No description'}
+
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                      minHeight: 40,
+                    }}
+                  >
+                    {summaryText}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {drive.startDate} → {drive.endDate}
+
+                  {skills.length > 0 && (
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+                      {skills.slice(0, 4).map((skill) => (
+                        <Chip key={skill} label={skill} size="small" variant="outlined" sx={{ fontSize: '0.7rem', height: 22 }} />
+                      ))}
+                      {skills.length > 4 && (
+                        <Chip label={`+${skills.length - 4} more`} size="small" sx={{ fontSize: '0.7rem', height: 22 }} />
+                      )}
+                    </Stack>
+                  )}
+
+                  {(drive.location || drive.experienceRange || drive.salaryRange) && (
+                    <Typography variant="caption" color="text.secondary" noWrap>
+                      {[drive.location, drive.experienceRange, drive.salaryRange].filter(Boolean).join(' · ')}
+                    </Typography>
+                  )}
+
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
+                    Open: {drive.startDate} · Close: {drive.endDate}
                   </Typography>
 
                   {/* Status change */}
                   <TextField
                     select
                     size="small"
-                    label="Change Status"
+                    label="Drive Status"
                     value={drive.status}
                     onChange={(e) => handleStatusChange(drive.id, e.target.value)}
-                    sx={{ mt: 2, width: '100%' }}
+                    sx={{ mt: 'auto', pt: 0.5, width: '100%' }}
                   >
                     {STATUS_OPTIONS.map((s) => (
                       <MenuItem key={s} value={s}>{s}</MenuItem>
@@ -299,36 +335,33 @@ function AdminHiringDrivesPage() {
                 </CardActions>
               </Card>
             </Grid>
-          ))}
+            );
+          })}
         </Grid>
       )}
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} maxWidth="md" fullWidth>
         <DialogTitle>Create Hiring Drive</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
-              label="Title"
+              label="Role / Drive Title *"
               fullWidth
+              placeholder="e.g. Junior Java Backend Engineer (2026)"
               {...register('title', { required: 'Title is required' })}
               error={Boolean(errors.title)}
               helperText={errors.title?.message}
             />
             <TextField
-              label="Description"
+              label="Job Description * (used for public post, resume match & question generation)"
               fullWidth
               multiline
-              rows={2}
-              {...register('description')}
-            />
-            <TextField
-              label="Job Description (used for AI questions & JD Match)"
-              fullWidth
-              multiline
-              rows={3}
-              placeholder="Paste role responsibilities and expectations..."
-              {...register('jobDescription')}
+              rows={5}
+              placeholder="Paste or write the full job description, responsibilities, and expectations..."
+              {...register('jobDescription', { required: 'Job description is required' })}
+              error={Boolean(errors.jobDescription)}
+              helperText={errors.jobDescription?.message}
             />
             <TextField
               label="Required Skills (comma-separated)"
@@ -336,24 +369,26 @@ function AdminHiringDrivesPage() {
               placeholder="e.g. Java, Spring Boot, PostgreSQL, React"
               {...register('requiredSkills')}
             />
-            <TextField
-              label="Start Date"
-              type="date"
-              fullWidth
-              InputLabelProps={{ shrink: true }}
-              {...register('startDate', { required: 'Start date is required' })}
-              error={Boolean(errors.startDate)}
-              helperText={errors.startDate?.message}
-            />
-            <TextField
-              label="End Date"
-              type="date"
-              fullWidth
-              InputLabelProps={{ shrink: true }}
-              {...register('endDate', { required: 'End date is required' })}
-              error={Boolean(errors.endDate)}
-              helperText={errors.endDate?.message}
-            />
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="Drive Open Date (Applications Start) *"
+                type="date"
+                fullWidth
+                InputLabelProps={{ shrink: true }}
+                {...register('startDate', { required: 'Open date is required' })}
+                error={Boolean(errors.startDate)}
+                helperText={errors.startDate?.message || 'Date when applications & hiring begin'}
+              />
+              <TextField
+                label="Drive Close Date (Applications End) *"
+                type="date"
+                fullWidth
+                InputLabelProps={{ shrink: true }}
+                {...register('endDate', { required: 'Close date is required' })}
+                error={Boolean(errors.endDate)}
+                helperText={errors.endDate?.message || 'Last date for candidates to apply'}
+              />
+            </Stack>
             <Divider />
             <FormControlLabel
               control={

@@ -349,7 +349,14 @@ function PublicApplyPage() {
       }
       setSubmitted(true);
     } catch (err) {
-      setSubmitError(err.response?.data || 'Failed to submit application. Please check your details.');
+      const errMsg = err.response?.data?.message || err.response?.data || 'Failed to submit application. Please check your details.';
+      setSubmitError(typeof errMsg === 'string' ? errMsg : 'Failed to submit application. Please check your details.');
+      if (typeof errMsg === 'string' && /verif|expired|otp/i.test(errMsg)) {
+        setVerificationToken('');
+        setOtpSent(false);
+        setOtpCode('');
+        setOtpMessage('');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -572,7 +579,7 @@ function PublicApplyPage() {
                     label="Full Name *"
                     fullWidth
                     InputLabelProps={{ shrink: true }}
-                    disabled={!formUnlocked}
+                    disabled={alreadyApplied}
                     {...register('fullName', VALIDATION_RULES.fullName)}
                     error={Boolean(errors.fullName)}
                     helperText={errors.fullName?.message}
@@ -581,7 +588,7 @@ function PublicApplyPage() {
                     label="Phone Number *"
                     fullWidth
                     InputLabelProps={{ shrink: true }}
-                    disabled={!formUnlocked}
+                    disabled={alreadyApplied}
                     placeholder="+91 9876543210"
                     {...register('phone', VALIDATION_RULES.phone)}
                     error={Boolean(errors.phone)}
@@ -594,7 +601,7 @@ function PublicApplyPage() {
                     onChangeEducations={setEducations}
                     experiences={experiences}
                     onChangeExperiences={setExperiences}
-                    disabled={!formUnlocked}
+                    disabled={alreadyApplied}
                   />
 
                   {(drive.customFields || []).map((field) => (
@@ -605,7 +612,7 @@ function PublicApplyPage() {
                       multiline={field.type === 'TEXTAREA'}
                       rows={field.type === 'TEXTAREA' ? 2 : 1}
                       fullWidth
-                      disabled={!formUnlocked}
+                      disabled={alreadyApplied}
                       value={customResponses[field.label] || ''}
                       onChange={(e) =>
                         setCustomResponses((prev) => ({ ...prev, [field.label]: e.target.value }))
@@ -622,7 +629,7 @@ function PublicApplyPage() {
                       <Button
                         size="small"
                         variant="text"
-                        disabled={!formUnlocked}
+                        disabled={alreadyApplied}
                         onClick={() => setResumeMode((m) => (m === 'upload' ? 'url' : 'upload'))}
                       >
                         {resumeMode === 'upload' ? 'Or paste a URL instead' : 'Or upload a file instead'}
@@ -641,7 +648,7 @@ function PublicApplyPage() {
                             component="label"
                             variant="outlined"
                             startIcon={<UploadFile />}
-                            disabled={!formUnlocked || uploadingResume || deletingResume}
+                            disabled={alreadyApplied || uploadingResume || deletingResume}
                           >
                             {uploadingResume
                               ? 'Uploading...'
@@ -660,7 +667,7 @@ function PublicApplyPage() {
                               <Button
                                 variant="outlined"
                                 startIcon={<Visibility />}
-                                disabled={!formUnlocked || uploadingResume || deletingResume}
+                                disabled={alreadyApplied || uploadingResume || deletingResume}
                                 onClick={() => setPreviewOpen(true)}
                               >
                                 Preview
@@ -669,7 +676,7 @@ function PublicApplyPage() {
                                 variant="outlined"
                                 color="error"
                                 startIcon={<DeleteOutline />}
-                                disabled={!formUnlocked || uploadingResume || deletingResume}
+                                disabled={alreadyApplied || uploadingResume || deletingResume}
                                 onClick={handleDeleteUploadedResume}
                               >
                                 {deletingResume ? 'Deleting...' : 'Delete'}
@@ -683,7 +690,7 @@ function PublicApplyPage() {
                         label="Resume Link (Google Drive / OneDrive / Public PDF URL)"
                         fullWidth
                         size="small"
-                        disabled={!formUnlocked}
+                        disabled={alreadyApplied}
                         placeholder="https://drive.google.com/file/d/..."
                         {...register('resumeUrl')}
                       />
@@ -698,6 +705,11 @@ function PublicApplyPage() {
                   >
                     {submitting ? 'Submitting...' : 'Submit Application'}
                   </Button>
+                  {!formUnlocked && !alreadyApplied && (
+                    <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block' }}>
+                      Complete email OTP verification above to submit your application.
+                    </Typography>
+                  )}
                 </Stack>
               </Box>
             </CardContent>

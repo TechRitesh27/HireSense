@@ -15,6 +15,7 @@ import com.p99softtraining.hiresense.exception.ResumeTextExtractionException;
 import com.p99softtraining.hiresense.exception.UnsupportedResumeFormatException;
 import com.p99softtraining.hiresense.repository.CandidateProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
+import com.p99softtraining.hiresense.service.AiAtsScorer;
 import com.p99softtraining.hiresense.service.AiResumeExtractor;
 import com.p99softtraining.hiresense.service.ResumeDownloader;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
@@ -51,6 +52,7 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
     private final List<ResumeDownloader> resumeDownloaders;
     private final List<ResumeTextExtractor> resumeTextExtractors;
     private final AiResumeExtractor aiResumeExtractor;
+    private final AiAtsScorer aiAtsScorer;
 
     @Override
     @Transactional
@@ -329,23 +331,36 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
 
         double weightedSum = 0.0;
         double activeWeight = 0.0;
-        String resumeTextLower = resumeText != null ? resumeText.toLowerCase() : "";
 
-        // 1. Required Skills Match (55% weight)
+        // Combine resume text with any website application form profile details
+        String combinedCandidateText = String.join(" ",
+                resumeText != null ? resumeText : "",
+                candidate.getCurrentRole() != null ? candidate.getCurrentRole() : "",
+                candidate.getCurrentCompany() != null ? candidate.getCurrentCompany() : "",
+                candidate.getExperienceJson() != null ? candidate.getExperienceJson() : "",
+                candidate.getDegree() != null ? candidate.getDegree() : "",
+                candidate.getBranch() != null ? candidate.getBranch() : "",
+                candidate.getCollegeName() != null ? candidate.getCollegeName() : "",
+                candidate.getEducationJson() != null ? candidate.getEducationJson() : "",
+                candidate.getCustomResponsesJson() != null ? candidate.getCustomResponsesJson() : ""
+        );
+        String candidateTextLower = combinedCandidateText.toLowerCase();
+
+        // 1. Required Skills Match (45% weight)
         List<String> required = splitCsv(drive.getRequiredSkills());
+        List<String> matched = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
         if (!required.isEmpty()) {
             Set<String> primaryNormalized = normalizeSkillSet(result.primarySkills());
             Set<String> secondaryNormalized = normalizeSkillSet(result.secondarySkills());
 
-            List<String> matched = new ArrayList<>();
-            List<String> missing = new ArrayList<>();
             double skillPoints = 0.0;
 
             for (String req : required) {
                 Set<String> variants = getSkillVariants(req);
                 boolean inPrimary = variants.stream().anyMatch(primaryNormalized::contains);
                 boolean inSecondary = !inPrimary && variants.stream().anyMatch(secondaryNormalized::contains);
-                boolean inRawText = !inPrimary && !inSecondary && matchesAnyVariantInText(variants, resumeTextLower);
+                boolean inRawText = !inPrimary && !inSecondary && matchesAnyVariantInText(variants, candidateTextLower);
 
                 if (inPrimary) {
                     matched.add(req);
@@ -359,14 +374,11 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
             }
 
             double skillsScore = Math.min(100.0, (skillPoints / required.size()) * 100.0);
-            weightedSum += skillsScore * 0.55;
-            activeWeight += 0.55;
-
-            profile.setMatchedSkills(truncate(String.join(", ", matched), 2000));
-            profile.setMissingSkills(truncate(String.join(", ", missing), 2000));
+            weightedSum += skillsScore * 0.45;
+            activeWeight += 0.45;
         }
 
-        // 2. JD, Responsibilities & Qualifications Keyword Relevance (20% weight)
+        // 2. JD, Responsibilities & Qualifications Keyword Relevance (25% weight)
         String jdCombined = String.join(" ",
                 drive.getJobDescription() != null ? drive.getJobDescription() : "",
                 drive.getPostSummary() != null ? drive.getPostSummary() : "",
@@ -377,14 +389,14 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
         if (!jdCombined.isEmpty()) {
             Set<String> jdKeywords = extractKeywords(jdCombined, 3);
             if (!jdKeywords.isEmpty()) {
-                Set<String> resumeTokens = extractTokens(resumeTextLower);
+                Set<String> candidateTokens = extractTokens(candidateTextLower);
                 long matchedKeywords = jdKeywords.stream()
-                        .filter(kw -> resumeTokens.contains(kw) || resumeTextLower.contains(kw))
+                        .filter(kw -> candidateTokens.contains(kw) || candidateTextLower.contains(kw))
                         .count();
-                // Matching 65% of unique JD keywords represents a strong 100% JD alignment
-                double jdScore = Math.min(100.0, (matchedKeywords / (jdKeywords.size() * 0.65)) * 100.0);
-                weightedSum += jdScore * 0.20;
-                activeWeight += 0.20;
+                // Matching 60% of unique JD keywords represents strong JD alignment
+                double jdScore = Math.min(100.0, (matchedKeywords / (jdKeywords.size() * 0.60)) * 100.0);
+                weightedSum += jdScore * 0.25;
+                activeWeight += 0.25;
             }
         }
 
@@ -395,18 +407,54 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
             activeWeight += 0.15;
         }
 
-        // 4. Project & Profile Depth (10% weight)
+        // 4. Project & Profile Depth (15% weight)
         int projectCount = result.projects() != null ? result.projects().size() : 0;
         int primaryCount = result.primarySkills() != null ? result.primarySkills().size() : 0;
         double projectPoints = Math.min(60.0, projectCount * 20.0);
         double skillDepthPoints = Math.min(40.0, primaryCount * 8.0);
         double depthScore = projectPoints + skillDepthPoints;
-        weightedSum += depthScore * 0.10;
-        activeWeight += 0.10;
+        weightedSum += depthScore * 0.15;
+        activeWeight += 0.15;
 
-        if (activeWeight > 0) {
-            int finalScore = (int) Math.min(100L, Math.max(0L, Math.round(weightedSum / activeWeight)));
-            profile.setJdMatchScore(finalScore);
+        Integer deterministicScore = activeWeight > 0
+                ? (int) Math.min(100L, Math.max(0L, Math.round(weightedSum / activeWeight)))
+                : null;
+
+        // Hybrid AI + Deterministic ATS evaluation using complete candidate profile + complete JD
+        var aiEvalOpt = aiAtsScorer.evaluate(candidate, drive, resumeText, result);
+        if (aiEvalOpt.isPresent()) {
+            AiAtsScorer.AiAtsEvaluation aiEval = aiEvalOpt.get();
+            int aiScore = Math.min(100, Math.max(0, aiEval.overallScore()));
+            int blended = deterministicScore != null
+                    ? (int) Math.round(aiScore * 0.70 + deterministicScore * 0.30)
+                    : aiScore;
+            profile.setJdMatchScore(Math.min(100, Math.max(0, blended)));
+
+            // Merge any semantic skill matches found by AI from the required skills list
+            if (!required.isEmpty() && aiEval.matchedSkills() != null && !aiEval.matchedSkills().isEmpty()) {
+                Set<String> aiMatchedLower = aiEval.matchedSkills().stream()
+                        .filter(s -> s != null && !s.isBlank())
+                        .map(s -> s.trim().toLowerCase())
+                        .collect(Collectors.toSet());
+                List<String> updatedMatched = new ArrayList<>(matched);
+                List<String> updatedMissing = new ArrayList<>();
+                for (String miss : missing) {
+                    if (aiMatchedLower.contains(miss.trim().toLowerCase())) {
+                        updatedMatched.add(miss);
+                    } else {
+                        updatedMissing.add(miss);
+                    }
+                }
+                matched = updatedMatched;
+                missing = updatedMissing;
+            }
+        } else if (deterministicScore != null) {
+            profile.setJdMatchScore(deterministicScore);
+        }
+
+        if (!required.isEmpty()) {
+            profile.setMatchedSkills(truncate(String.join(", ", matched), 2000));
+            profile.setMissingSkills(truncate(String.join(", ", missing), 2000));
         }
     }
 

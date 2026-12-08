@@ -231,7 +231,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                         frontendUrl,
                         company.getName()
                 );
-                emailQueueService.enqueue(
+                emailQueueService.enqueueHiringEmail(
                         company.getId(),
                         candidate.getEmail(),
                         candidate.getFullName(),
@@ -260,7 +260,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                 candidateRepository.save(dropped);
 
                 if (request.isSendEmail() && dropped.getEmail() != null && !dropped.getEmail().isBlank()) {
-                    emailQueueService.enqueue(
+                    emailQueueService.enqueueHiringEmail(
                             company.getId(),
                             dropped.getEmail(),
                             dropped.getFullName(),
@@ -402,7 +402,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
             }
             body.append("\nBest regards,\n").append(company.getName()).append(" Hiring Team");
 
-            emailQueueService.enqueue(
+            emailQueueService.enqueueHiringEmail(
                     c.getId(),
                     c.getEmail(),
                     c.getFullName(),

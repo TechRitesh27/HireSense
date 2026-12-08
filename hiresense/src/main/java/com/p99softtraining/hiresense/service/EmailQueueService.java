@@ -9,6 +9,7 @@ import com.p99softtraining.hiresense.enums.EmailStatus;
 import com.p99softtraining.hiresense.repository.EmailMessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +22,24 @@ import java.util.UUID;
 public class EmailQueueService {
 
     private final EmailMessageRepository emailMessageRepository;
+
+    @Value("${app.hiring-emails.enabled:true}")
+    private boolean hiringEmailsEnabled;
+
+    @Transactional
+    public EmailMessage enqueueHiringEmail(
+            UUID companyId,
+            String recipientEmail,
+            String recipientName,
+            String subject,
+            String body
+    ) {
+        if (!hiringEmailsEnabled) {
+            log.info("Skipped hiring process email (HIRING_EMAILS_ENABLED=false) to={} subject='{}'", recipientEmail, subject);
+            return null;
+        }
+        return enqueue(companyId, recipientEmail, recipientName, subject, body);
+    }
 
     @Transactional
     public EmailMessage enqueue(
@@ -49,6 +68,11 @@ public class EmailQueueService {
     @Transactional
     public void enqueueCandidateDecisionEmail(Candidate candidate, CandidateStatus status, String decisionNotes) {
         if (status != CandidateStatus.SELECTED && status != CandidateStatus.REJECTED) {
+            return;
+        }
+        if (!hiringEmailsEnabled) {
+            log.info("Skipped hiring decision email (HIRING_EMAILS_ENABLED=false) to={} status={}",
+                    candidate.getEmail(), status);
             return;
         }
 

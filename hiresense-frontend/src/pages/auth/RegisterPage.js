@@ -19,14 +19,12 @@ import {
   registerMemberByDomain,
   registerCandidateSelfService,
 } from '../../api/authApi';
-import { useAuth } from '../../context/AuthContext';
 import { REGEX } from '../../utils/validation';
 import { tokens } from '../../theme/theme';
 
 function RegisterPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { loginUser } = useAuth();
 
   const initialTab = searchParams.get('tab') || 'company';
   const [tab, setTab] = useState(
@@ -69,31 +67,27 @@ function RegisterPage() {
     setLoading(true);
     try {
       if (tab === 'company') {
-        const res = await registerCompanySelfService({
+        await registerCompanySelfService({
           companyName: form.companyName,
           companyAddress: form.companyAddress,
           fullName: form.fullName,
           email: form.email,
           password: form.password,
         });
-        loginUser(res.data.token, res.data.user);
-        navigate('/admin/hiring-drives', { replace: true });
       } else if (tab === 'domain') {
         await registerMemberByDomain({
           fullName: form.fullName,
           email: form.email,
           password: form.password,
         });
-        navigate(`/activate-account?email=${encodeURIComponent(form.email)}`, { replace: true });
       } else {
-        const res = await registerCandidateSelfService({
+        await registerCandidateSelfService({
           fullName: form.fullName,
           email: form.email,
           password: form.password,
         });
-        loginUser(res.data.token, res.data.user);
-        navigate('/candidate/dashboard', { replace: true });
       }
+      navigate(`/activate-account?email=${encodeURIComponent(form.email.trim())}&registered=1`, { replace: true });
     } catch (err) {
       setError(err.response?.data || 'Registration failed. Please check your details.');
     } finally {

@@ -95,9 +95,9 @@ public class UserServiceImpl implements UserService {
                             new BadCredentialsException("Invalid credentials")
                         );
 
-        if (user.getAccountStatus() == AccountStatus.PENDING_ACTIVATION || user.getPassword() == null) {
+        if (!user.isEmailVerified() || user.getAccountStatus() == AccountStatus.PENDING_ACTIVATION || user.getPassword() == null) {
             throw new IllegalStateException(
-                    "Account not activated. Please check your email for the activation link or 6-digit OTP.");
+                    "Account not activated or email not verified. Please check your email for the 6-digit verification OTP.");
         }
 
         if (user.getAccountStatus() == AccountStatus.DISABLED) {
@@ -144,7 +144,14 @@ public class UserServiceImpl implements UserService {
             throw new IllegalStateException("Verification code has expired. Please request a new OTP.");
         }
 
-        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {
+            if (request.getNewPassword().length() < 6) {
+                throw new IllegalArgumentException("Password must be at least 6 characters.");
+            }
+            user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        } else if (user.getPassword() == null || user.getPassword().isBlank()) {
+            throw new IllegalArgumentException("New password (at least 6 characters) is required.");
+        }
         user.setEmailVerified(true);
         user.setAccountStatus(AccountStatus.ACTIVE);
         user.setInviteToken(null);
@@ -229,7 +236,14 @@ public class UserServiceImpl implements UserService {
             throw new IllegalStateException("OTP has expired. Please request a new one.");
         }
 
-        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {
+            if (request.getNewPassword().length() < 6) {
+                throw new IllegalArgumentException("Password must be at least 6 characters.");
+            }
+            user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        } else if (user.getPassword() == null || user.getPassword().isBlank()) {
+            throw new IllegalArgumentException("New password (at least 6 characters) is required.");
+        }
         user.setEmailVerified(true);
         if (user.getAccountStatus() == AccountStatus.PENDING_ACTIVATION) {
             user.setAccountStatus(AccountStatus.ACTIVE);
@@ -265,12 +279,16 @@ public class UserServiceImpl implements UserService {
         admin.setPassword(passwordEncoder.encode(request.getPassword()));
         admin.setRole(Role.COMPANY_ADMIN);
         admin.setCompany(savedCompany);
-        admin.setEmailVerified(true);
-        admin.setAccountStatus(AccountStatus.ACTIVE);
+        admin.setEmailVerified(false);
+        admin.setAccountStatus(AccountStatus.PENDING_ACTIVATION);
+        admin.setInviteToken(UUID.randomUUID().toString());
+        admin.setOtpCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
+        admin.setOtpExpiresAt(LocalDateTime.now().plusHours(24));
+        admin.setOtpSentAt(LocalDateTime.now());
 
         User savedAdmin = userRepository.save(admin);
-        String token = jwtService.generateToken(savedAdmin.getEmail(), savedAdmin.getRole().name());
-        return buildAuthResponse(token, savedAdmin);
+        emailQueueService.enqueueOtpEmail(savedAdmin);
+        return buildAuthResponse(null, savedAdmin);
     }
 
     @Override
@@ -322,12 +340,16 @@ public class UserServiceImpl implements UserService {
         candidate.setEmail(email);
         candidate.setPassword(passwordEncoder.encode(request.getPassword()));
         candidate.setRole(Role.CANDIDATE);
-        candidate.setEmailVerified(true);
-        candidate.setAccountStatus(AccountStatus.ACTIVE);
+        candidate.setEmailVerified(false);
+        candidate.setAccountStatus(AccountStatus.PENDING_ACTIVATION);
+        candidate.setInviteToken(UUID.randomUUID().toString());
+        candidate.setOtpCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
+        candidate.setOtpExpiresAt(LocalDateTime.now().plusHours(24));
+        candidate.setOtpSentAt(LocalDateTime.now());
 
         User saved = userRepository.save(candidate);
-        String token = jwtService.generateToken(saved.getEmail(), saved.getRole().name());
-        return buildAuthResponse(token, saved);
+        emailQueueService.enqueueOtpEmail(saved);
+        return buildAuthResponse(null, saved);
     }
 
     private String extractCorporateDomain(String email) {
