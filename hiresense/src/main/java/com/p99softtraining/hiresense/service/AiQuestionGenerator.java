@@ -2,23 +2,19 @@ package com.p99softtraining.hiresense.service;
 
 import com.p99softtraining.hiresense.dto.GeneratedQuestion;
 import com.p99softtraining.hiresense.enums.DifficultyLevel;
-import com.p99softtraining.hiresense.exception.AiQuestionGenerationException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
-/**
- * Calls the configured LLM via Spring AI's {@link ChatClient} to generate a set of
- * interview questions tailored to a candidate's skills and a requested difficulty level.
- *
- * <p>Generation is retried once when the LLM returns a null or empty list.
- * After the retry the method throws {@link AiQuestionGenerationException} if the result
- * is still unusable.  Entries with a blank {@code questionText} or a {@code null}
- * {@code difficultyLevel} are filtered out before the list is returned.
- */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AiQuestionGenerator {
@@ -66,19 +62,70 @@ public class AiQuestionGenerator {
     ) {
         String userPrompt = buildUserPrompt(primarySkills, secondarySkills, requiredSkills, jobDescription, difficulty, count);
 
-        List<GeneratedQuestion> result = callLlm(userPrompt);
-
-        if (isNullOrEmpty(result)) {
-            // Retry once before giving up
-            result = callLlm(userPrompt);
+        try {
+            List<GeneratedQuestion> result = callLlm(userPrompt);
             if (isNullOrEmpty(result)) {
-                throw new AiQuestionGenerationException(
-                        "AI question generation returned an empty result after retry. " +
-                        "The LLM did not produce any questions.");
+                result = callLlm(userPrompt);
+            }
+            if (!isNullOrEmpty(result)) {
+                List<GeneratedQuestion> filtered = filter(result);
+                if (!filtered.isEmpty()) {
+                    return filtered;
+                }
+            }
+            log.warn("LLM returned empty interview questions; using curated skill-based fallback.");
+        } catch (Exception ex) {
+            log.warn("LLM interview question generation unavailable ({}); using curated skill-based fallback.", ex.getMessage());
+        }
+
+        return generateDeterministic(primarySkills, secondarySkills, requiredSkills, difficulty, count);
+    }
+
+    private List<GeneratedQuestion> generateDeterministic(
+            List<String> primarySkills,
+            List<String> secondarySkills,
+            List<String> requiredSkills,
+            DifficultyLevel difficulty,
+            int count
+    ) {
+        DifficultyLevel diff = difficulty != null ? difficulty : DifficultyLevel.MEDIUM;
+        Set<String> targetSkills = new LinkedHashSet<>();
+        if (requiredSkills != null) requiredSkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
+        if (primarySkills != null) primarySkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
+        if (secondarySkills != null) secondarySkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
+        if (targetSkills.isEmpty()) {
+            targetSkills.addAll(List.of("Core Technical", "Problem Solving", "System Design", "Database"));
+        }
+
+        List<GeneratedQuestion> pool = new ArrayList<>();
+        for (String skill : targetSkills) {
+            if (diff == DifficultyLevel.EASY) {
+                pool.add(new GeneratedQuestion(
+                        "Explain the core concepts and most common real-world use cases of " + skill + ".",
+                        skill, diff));
+                pool.add(new GeneratedQuestion(
+                        "What common pitfalls or mistakes do developers run into when working with " + skill + ", and how do you avoid them?",
+                        skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                pool.add(new GeneratedQuestion(
+                        "How would you design a high-throughput, fault-tolerant production component using " + skill + "? Discuss bottlenecks and trade-offs.",
+                        skill, diff));
+                pool.add(new GeneratedQuestion(
+                        "Describe a complex debugging or performance optimization challenge you solved involving " + skill + ".",
+                        skill, diff));
+            } else {
+                pool.add(new GeneratedQuestion(
+                        "Walk through how you used " + skill + " in a recent project. What architectural or implementation decisions did you make?",
+                        skill, diff));
+                pool.add(new GeneratedQuestion(
+                        "How do you test, debug, and ensure reliability in code built with " + skill + "?",
+                        skill, diff));
             }
         }
 
-        return filter(result);
+        Collections.shuffle(pool);
+        int bounded = Math.max(1, Math.min(count, pool.size()));
+        return pool.subList(0, bounded);
     }
 
     // -------------------------------------------------------------------------
@@ -121,18 +168,11 @@ public class AiQuestionGenerator {
     }
 
     private List<GeneratedQuestion> callLlm(String userPrompt) {
-        try {
-            return chatClient.prompt()
-                    .system(SYSTEM_PROMPT)
-                    .user(userPrompt)
-                    .call()
-                    .entity(new ParameterizedTypeReference<List<GeneratedQuestion>>() {});
-        } catch (AiQuestionGenerationException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new AiQuestionGenerationException(
-                    "AI question generation failed: " + e.getMessage(), e);
-        }
+        return chatClient.prompt()
+                .system(SYSTEM_PROMPT)
+                .user(userPrompt)
+                .call()
+                .entity(new ParameterizedTypeReference<List<GeneratedQuestion>>() {});
     }
 
     private boolean isNullOrEmpty(List<GeneratedQuestion> questions) {

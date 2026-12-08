@@ -45,23 +45,31 @@ public class AiAssessmentGenerator {
         String lang = (codingLanguage == null || codingLanguage.isBlank()) ? "java" : codingLanguage.trim().toLowerCase();
 
         try {
+            String variationSeed = UUID.randomUUID().toString().substring(0, 6);
             String prompt = String.format(
-                    "Generate a technical assessment on topics: [%s] at %s difficulty. " +
-                    "All %d MCQs must be completely unique and cover diverse subtopics. " +
+                    "Generate a technical assessment STRICTLY scoped ONLY to these topics: [%s] at %s difficulty (variation seed: %s). " +
+                    "CRITICAL RULES:\n" +
+                    "1. Every single MCQ and coding problem MUST be strictly about [%s] — do NOT include unrelated topics.\n" +
+                    "2. Model question quality after top engineering platforms (LeetCode, HackerRank, GeeksforGeeks, InterviewBit): " +
+                    "prefer practical scenarios, code-snippet output prediction, debugging, time/space trade-offs, and real edge cases over trivial textbook definitions.\n" +
+                    "3. All %d MCQs must be completely unique and non-repetitive.\n" +
                     "Return JSON matching SaveAssessmentRequest with: " +
                     "'title' (string), 'durationMinutes' (int), " +
                     "'mcqs' array of %d distinct items (each with 'id', 'question', 'options' of exactly 4 strings, 'correctOptionIndex' 0..3), " +
                     "and 'codingChallenges' (%s). Do not wrap in markdown.",
                     safeTopics,
                     safeDiff,
+                    variationSeed,
+                    safeTopics,
                     boundedMcqs,
                     boundedMcqs,
                     boundedCoding > 0
-                            ? "array of " + boundedCoding + " distinct coding problems, each with 'id', 'title', 'prompt' (clear problem statement with Input/Output examples and constraints), 'defaultLanguage': '" + lang + "', 'starterCode'"
+                            ? "array of " + boundedCoding + " distinct coding problems strictly aligned with [" + safeTopics + "], each with 'id', 'title', 'prompt' (clear problem statement with Input/Output examples and constraints), 'defaultLanguage': '" + lang + "', 'starterCode'"
                             : "[]"
             );
             SaveAssessmentRequest aiResult = chatClient.prompt()
-                    .system("You are a senior technical interviewer. Return valid JSON only.")
+                    .system("You are a principal technical interviewer crafting LeetCode/HackerRank/InterviewBit-caliber assessments. " +
+                            "Stay 100% on the requested topics and return valid JSON only.")
                     .user(prompt)
                     .call()
                     .entity(SaveAssessmentRequest.class);
@@ -115,12 +123,18 @@ public class AiAssessmentGenerator {
                         List.of("Encapsulation", "Method Overriding (Runtime Polymorphism)", "Abstraction", "Composition"), 1),
                 mcq("Which keyword prevents a class from being inherited in Java?",
                         List.of("static", "abstract", "final", "private"), 2),
-                mcq("What is the difference between an abstract class and an interface in Java 8+?",
-                        List.of("Interfaces cannot have any methods", "Abstract classes can hold instance state (fields), while interfaces define contracts", "Abstract classes support multiple inheritance", "Interfaces cannot have default methods"), 1),
+                mcq("What is the key difference between an abstract class and an interface in Java 8+?",
+                        List.of("Interfaces cannot have any methods", "Abstract classes can hold mutable instance fields, while interfaces define contracts", "Abstract classes support multiple inheritance", "Interfaces cannot have default methods"), 1),
                 mcq("Which Java collection guarantees insertion order and allows duplicate elements?",
                         List.of("HashSet", "TreeSet", "ArrayList", "HashMap"), 2),
                 mcq("What does the 'volatile' keyword guarantee in Java?",
-                        List.of("Atomicity of compound operations", "Visibility of variable updates across threads", "Mutual exclusion lock", "Immutability of the object"), 1)
+                        List.of("Atomicity of compound operations like count++", "Visibility of variable updates across threads", "Mutual exclusion lock", "Immutability of the object"), 1),
+                mcq("In Java, if you override equals() without overriding hashCode(), what breaks?",
+                        List.of("List.sort() throws ClassCastException", "Hash-based collections (HashMap/HashSet) may fail to find equal keys", "Garbage collection stops", "String concatenation fails"), 1),
+                mcq("What happens when an unchecked RuntimeException is thrown in a Java method without a try-catch block?",
+                        List.of("Compilation fails unless declared with throws", "It propagates up the call stack until caught or terminates the thread", "It is silently ignored by the JVM", "It automatically converts to null"), 1),
+                mcq("Which stream operation in Java 8+ is terminal and triggers execution of the pipeline?",
+                        List.of("filter()", "map()", "collect()", "sorted()"), 2)
         );
 
         List<SaveAssessmentRequest.McqQuestion> dsa = List.of(
@@ -217,12 +231,12 @@ public class AiAssessmentGenerator {
         Collections.shuffle(topicPool);
         Collections.shuffle(allBank);
 
-        List<SaveAssessmentRequest.McqQuestion> uniquePool = new ArrayList<>(topicPool);
+        // Strictly scope to matched topics whenever topicPool is non-empty;
+        // only fall back to general bank if none of the user's topics matched.
+        List<SaveAssessmentRequest.McqQuestion> sourcePool = topicPool.isEmpty() ? allBank : topicPool;
+        List<SaveAssessmentRequest.McqQuestion> uniquePool = new ArrayList<>();
         Set<String> seenQuestions = new LinkedHashSet<>();
-        for (SaveAssessmentRequest.McqQuestion q : uniquePool) {
-            seenQuestions.add(q.getQuestion());
-        }
-        for (SaveAssessmentRequest.McqQuestion q : allBank) {
+        for (SaveAssessmentRequest.McqQuestion q : sourcePool) {
             if (seenQuestions.add(q.getQuestion())) {
                 uniquePool.add(q);
             }

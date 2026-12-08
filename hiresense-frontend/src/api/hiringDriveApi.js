@@ -14,3 +14,6 @@ export const getDriveOperations = (hiringDriveId) =>
 
 export const updateHiringDrivePost = (hiringDriveId, data) =>
   axiosInstance.patch(`/hiring-drives/${hiringDriveId}/post`, data);
+
+export const suggestRequiredSkills = (payload) =>
+  axiosInstance.post('/hiring-drives/suggest-skills', payload);

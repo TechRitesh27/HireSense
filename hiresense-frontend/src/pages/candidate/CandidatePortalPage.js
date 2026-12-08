@@ -237,7 +237,7 @@ function CandidatePortalPage() {
                         </Typography>
                       </Box>
                       <StatusBadge
-                        label={getCandidateWorkflowLabel(app.status)}
+                        label={getCandidateWorkflowLabel(app.status, 'CANDIDATE')}
                         variant={STATUS_BADGE_VARIANT[app.status] || 'neutral'}
                       />
                     </Box>

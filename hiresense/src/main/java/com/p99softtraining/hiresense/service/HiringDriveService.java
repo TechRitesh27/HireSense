@@ -20,4 +20,6 @@ public interface HiringDriveService {
     HiringDriveResponse updatePost(UUID hiringDriveId, UpdateHiringDrivePostRequest request);
 
     DriveOperationsResponse getDriveOperations(UUID hiringDriveId);
+
+    List<String> suggestRequiredSkills(String title, String jobDescription, String query);
 }

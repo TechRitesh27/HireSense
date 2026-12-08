@@ -72,26 +72,20 @@ public class InterviewExecutionServiceImpl implements InterviewExecutionService 
             throw new IllegalStateException("Session cannot be started: current status is " + session.getStatus());
         }
 
-        // 5. Validate CandidateProfile exists and is PARSED (422 if not)
-        CandidateProfile profile = profileRepository.findByCandidateId(candidateId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatusCode.valueOf(422),
-                        "Candidate profile not found. The resume must be parsed before starting the session."));
-
-        if (profile.getStatus() != ProfileStatus.PARSED) {
-            throw new ResponseStatusException(
-                    HttpStatusCode.valueOf(422),
-                    "Candidate profile is not yet parsed (current status: " + profile.getStatus() + "). " +
-                    "The resume must be parsed before starting the session.");
-        }
+        // 5. Load CandidateProfile if available (gracefully fall back to JD skills if resume wasn't parsed)
+        CandidateProfile profile = profileRepository.findByCandidateId(candidateId).orElse(null);
 
         // 6. Persist difficultyLevel and questionCount on the session
         session.setDifficultyLevel(request.getDifficultyLevel());
         session.setQuestionCount(request.getQuestionCount());
 
         // 7. Call AiQuestionGenerator with JD context + candidate skills
-        List<String> primarySkills = parseSkills(profile.getPrimarySkills());
-        List<String> secondarySkills = parseSkills(profile.getSecondarySkills());
+        List<String> primarySkills = (profile != null && profile.getStatus() == ProfileStatus.PARSED)
+                ? parseSkills(profile.getPrimarySkills())
+                : List.of();
+        List<String> secondarySkills = (profile != null && profile.getStatus() == ProfileStatus.PARSED)
+                ? parseSkills(profile.getSecondarySkills())
+                : List.of();
         HiringDrive drive = session.getInterviewRound().getHiringDrive();
         List<String> requiredSkills = parseSkills(drive.getRequiredSkills());
 

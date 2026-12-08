@@ -28,12 +28,21 @@ import com.p99softtraining.hiresense.repository.InterviewSessionRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
 import com.p99softtraining.hiresense.service.HiringDriveService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -41,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class HiringDriveServiceImpl implements HiringDriveService {
@@ -51,7 +61,11 @@ public class HiringDriveServiceImpl implements HiringDriveService {
     private final UserRepository userRepository;
     private final CandidateRepository candidateRepository;
     private final InterviewSessionRepository sessionRepository;
+    private final ChatClient chatClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(2))
+            .build();
 
     @Override
     @Transactional
@@ -388,5 +402,91 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         } catch (Exception e) {
             return List.of();
         }
+    }
+
+    public record SkillSuggestionsResult(List<String> skills) {}
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> suggestRequiredSkills(String title, String jobDescription, String query) {
+        Company company = getCurrentUserCompany();
+        Map<String, String> collected = new LinkedHashMap<>();
+
+        // 1. AI extraction from Role Title & Job Description (primary dynamic source)
+        String safeTitle = title != null ? title.trim() : "";
+        String safeJd = jobDescription != null ? jobDescription.trim() : "";
+        if (!safeTitle.isEmpty() || !safeJd.isEmpty()) {
+            try {
+                String prompt = String.format(
+                        "Suggest 8 to 12 concise, industry-standard required skill tags (1 to 3 words each, no parentheses or 'etc') " +
+                        "for this role. Role Title: [%s]. Job Description: [%s].%s " +
+                        "Return JSON only: {\"skills\": [\"Skill1\", \"Skill2\", ...]}",
+                        safeTitle,
+                        safeJd.length() > 2500 ? safeJd.substring(0, 2500) : safeJd,
+                        (query != null && !query.isBlank()) ? " Prioritize skills matching: '" + query.trim() + "'." : ""
+                );
+                SkillSuggestionsResult aiRes = chatClient.prompt()
+                        .system("You are an expert technical & HR recruiter. Return valid JSON only.")
+                        .user(prompt)
+                        .call()
+                        .entity(SkillSuggestionsResult.class);
+                if (aiRes != null && aiRes.skills() != null) {
+                    for (String s : aiRes.skills()) {
+                        addCleanSkill(collected, s);
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("AI skill suggestion unavailable ({}); using DB/taxonomy fallback.", ex.getMessage());
+            }
+        }
+
+        // 2. Company's existing drives history (no hardcoding, learns from past drives)
+        for (HiringDrive drive : hiringDriveRepository.findByCompanyIdOrderByCreatedAtDesc(company.getId())) {
+            if (drive.getRequiredSkills() != null && !drive.getRequiredSkills().isBlank()) {
+                for (String token : drive.getRequiredSkills().split(",")) {
+                    addCleanSkill(collected, token);
+                }
+            }
+        }
+
+        // 3. Optional ESCO public taxonomy lookup when user types a query
+        if (query != null && query.trim().length() >= 2 && collected.size() < 12) {
+            try {
+                String encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8);
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create("https://ec.europa.eu/esco/api/search?type=skill&language=en&limit=10&text=" + encoded))
+                        .timeout(Duration.ofSeconds(2))
+                        .header("Accept", "application/json")
+                        .GET()
+                        .build();
+                HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    var root = objectMapper.readTree(resp.body());
+                    var results = root.path("_embedded").path("results");
+                    if (results.isArray()) {
+                        for (var node : results) {
+                            String label = node.path("title").asText("");
+                            addCleanSkill(collected, label);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        String qLower = query != null ? query.trim().toLowerCase() : "";
+        return collected.values().stream()
+                .filter(s -> qLower.isEmpty() || s.toLowerCase().contains(qLower))
+                .limit(15)
+                .toList();
+    }
+
+    private void addCleanSkill(Map<String, String> collected, String raw) {
+        if (raw == null) return;
+        String clean = raw.trim();
+        if (clean.isEmpty() || clean.length() > 40 || clean.contains("(") || clean.contains(")")) {
+            return;
+        }
+        collected.putIfAbsent(clean.toLowerCase(), clean);
     }
 }

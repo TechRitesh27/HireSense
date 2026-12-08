@@ -168,8 +168,9 @@ function ActivateAccountPage() {
                     label="6-Digit Verification OTP"
                     fullWidth
                     placeholder="e.g. 482910"
+                    inputProps={{ maxLength: 6, inputMode: 'numeric', pattern: '[0-9]*' }}
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   />
                 )}
                 {!isSelfRegistered && (

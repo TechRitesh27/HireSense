@@ -1,33 +1,39 @@
 export const WORKFLOW_STEPS = [
   {
     key: 'IMPORTED',
-    label: 'Added',
-    description: 'Candidate added to this drive and ready for screening or Round 1.',
+    label: 'Applied / New',
+    candidateLabel: 'Application Received',
+    description: 'Candidate applied or was added and is ready for screening or Round 1.',
   },
   {
     key: 'ASSIGNED',
     label: 'Assigned',
+    candidateLabel: 'Interview Scheduled',
     description: 'Interviewers have been assigned to the candidate.',
   },
   {
     key: 'INTERVIEW_IN_PROGRESS',
     label: 'In Progress',
+    candidateLabel: 'Interview Ongoing',
     description: 'The interviewer has started the interview session.',
   },
   {
     key: 'INTERVIEW_COMPLETED',
-    label: 'Completed',
-    description: 'The interview session has been submitted and scored.',
+    label: 'Evaluated',
+    candidateLabel: 'Under Review',
+    description: 'Round completed and scored; ready for shortlisting or final decision.',
   },
   {
     key: 'SELECTED',
     label: 'Selected',
+    candidateLabel: 'Selected',
     description: 'The candidate has been selected after evaluation.',
   },
   {
     key: 'REJECTED',
     label: 'Rejected',
-    description: 'The candidate has been rejected after evaluation.',
+    candidateLabel: 'Not Shortlisted',
+    description: 'The candidate was not shortlisted after evaluation.',
   },
 ];
 
@@ -51,8 +57,9 @@ export function getCandidateWorkflowStage(status) {
   }
 }
 
-export function getCandidateWorkflowLabel(status) {
-  return getCandidateWorkflowStage(status).label;
+export function getCandidateWorkflowLabel(status, perspective = 'ADMIN') {
+  const stage = getCandidateWorkflowStage(status);
+  return perspective === 'CANDIDATE' ? stage.candidateLabel : stage.label;
 }
 
 export function getCandidateWorkflowHint(status) {

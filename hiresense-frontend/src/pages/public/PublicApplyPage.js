@@ -542,8 +542,9 @@ function PublicApplyPage() {
                           size="small"
                           fullWidth
                           placeholder="e.g. 123456"
+                          inputProps={{ maxLength: 6, inputMode: 'numeric', pattern: '[0-9]*' }}
                           value={otpCode}
-                          onChange={(e) => setOtpCode(e.target.value)}
+                          onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         />
                         <Button
                           variant="contained"

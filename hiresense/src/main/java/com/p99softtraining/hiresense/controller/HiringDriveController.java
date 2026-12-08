@@ -14,6 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -73,6 +74,19 @@ public class HiringDriveController {
     ) {
         return ResponseEntity.ok(
                 hiringDriveService.getDriveOperations(hiringDriveId)
+        );
+    }
+
+    @PostMapping("/suggest-skills")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<List<String>> suggestSkills(
+            @RequestBody(required = false) Map<String, String> payload
+    ) {
+        String title = payload != null ? payload.get("title") : null;
+        String jobDescription = payload != null ? payload.get("jobDescription") : null;
+        String query = payload != null ? payload.get("query") : null;
+        return ResponseEntity.ok(
+                hiringDriveService.suggestRequiredSkills(title, jobDescription, query)
         );
     }
 }

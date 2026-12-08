@@ -312,11 +312,18 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
             "using", "build", "develop", "developing", "design", "ensure", "etc", "including",
             "plus", "about", "into", "more", "than", "well", "such", "other", "who", "what",
             "when", "where", "which", "their", "they", "them", "been", "being", "both", "each",
-            "every", "high", "level", "ability", "looking", "join", "company", "not", "but"
+            "every", "high", "level", "ability", "looking", "join", "company", "not", "but",
+            "passionate", "collaborate", "collaboration", "fast", "paced", "clean", "modern",
+            "scalable", "maintainable", "stakeholders", "opportunity", "environment", "solutions",
+            "problem", "solving", "analytical", "communication", "verbal", "written", "proven",
+            "track", "record", "detail", "oriented", "self", "motivated", "flexible", "dynamic",
+            "innovative", "responsible", "responsibilities", "qualifications", "requirements",
+            "degree", "bachelor", "master", "equivalent", "hands", "familiarity", "proficiency"
     );
 
     private static final Pattern TOKEN_PATTERN = Pattern.compile("[a-zA-Z0-9+#.]{2,}");
     private static final Pattern NUMBER_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)");
+    private static final Pattern RESUME_EXP_PATTERN = Pattern.compile("(?i)(\\d+(?:\\.\\d+)?)\\+?\\s*(?:years?|yrs?)\\s+(?:of\\s+)?(?:experience|exp)");
 
     private void computeJdMatch(
             CandidateProfile profile,
@@ -393,8 +400,8 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
                 long matchedKeywords = jdKeywords.stream()
                         .filter(kw -> candidateTokens.contains(kw) || candidateTextLower.contains(kw))
                         .count();
-                // Matching 60% of unique JD keywords represents strong JD alignment
-                double jdScore = Math.min(100.0, (matchedKeywords / (jdKeywords.size() * 0.60)) * 100.0);
+                // Matching 45% of unique non-stopword JD terms represents strong JD alignment
+                double jdScore = Math.min(100.0, (matchedKeywords / (jdKeywords.size() * 0.45)) * 100.0);
                 weightedSum += jdScore * 0.25;
                 activeWeight += 0.25;
             }
@@ -402,7 +409,8 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
 
         // 3. Experience Range Fit (15% weight)
         if (drive.getExperienceRange() != null && !drive.getExperienceRange().isBlank()) {
-            double expScore = computeExperienceFit(drive.getExperienceRange(), candidate.getExperienceYears());
+            Double inferredYears = inferCandidateExperienceYears(candidate, resumeText);
+            double expScore = computeExperienceFit(drive.getExperienceRange(), inferredYears);
             weightedSum += expScore * 0.15;
             activeWeight += 0.15;
         }
@@ -425,10 +433,10 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
         if (aiEvalOpt.isPresent()) {
             AiAtsScorer.AiAtsEvaluation aiEval = aiEvalOpt.get();
             int aiScore = Math.min(100, Math.max(0, aiEval.overallScore()));
-            int blended = deterministicScore != null
-                    ? (int) Math.round(aiScore * 0.70 + deterministicScore * 0.30)
+            int finalScore = deterministicScore != null
+                    ? (int) Math.round(aiScore * 0.90 + deterministicScore * 0.10)
                     : aiScore;
-            profile.setJdMatchScore(Math.min(100, Math.max(0, blended)));
+            profile.setJdMatchScore(Math.min(100, Math.max(0, finalScore)));
 
             // Merge any semantic skill matches found by AI from the required skills list
             if (!required.isEmpty() && aiEval.matchedSkills() != null && !aiEval.matchedSkills().isEmpty()) {
@@ -520,6 +528,28 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
             tokens.add(matcher.group());
         }
         return tokens;
+    }
+
+    private Double inferCandidateExperienceYears(Candidate candidate, String resumeText) {
+        if (candidate != null && candidate.getExperienceYears() != null && candidate.getExperienceYears() > 0) {
+            return candidate.getExperienceYears();
+        }
+        if (resumeText != null && !resumeText.isBlank()) {
+            Matcher m = RESUME_EXP_PATTERN.matcher(resumeText);
+            double maxFound = 0.0;
+            while (m.find()) {
+                try {
+                    double val = Double.parseDouble(m.group(1));
+                    if (val <= 45.0 && val > maxFound) {
+                        maxFound = val;
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+            if (maxFound > 0) {
+                return maxFound;
+            }
+        }
+        return candidate != null ? candidate.getExperienceYears() : null;
     }
 
     private double computeExperienceFit(String experienceRange, Double candidateYears) {

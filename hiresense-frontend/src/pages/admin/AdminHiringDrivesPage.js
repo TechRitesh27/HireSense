@@ -3,14 +3,14 @@ import {
   Box, Typography, Button, Card, CardContent, CardActions,
   Chip, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Grid, CircularProgress, Stack,
-  IconButton, FormControlLabel, Checkbox, Divider, Paper, Collapse,
+  IconButton, FormControlLabel, Checkbox, Divider, Paper, Collapse, Autocomplete,
 } from '@mui/material';
-import { Add, ArrowForward, Campaign, DeleteOutline, HelpOutline } from '@mui/icons-material';
+import { Add, ArrowForward, Campaign, DeleteOutline, HelpOutline, AutoAwesome } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateHiringDrivePost } from '../../api/hiringDriveApi';
+import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateHiringDrivePost, suggestRequiredSkills } from '../../api/hiringDriveApi';
 
 const STATUS_COLORS = {
   DRAFT: 'default',
@@ -52,8 +52,11 @@ function AdminHiringDrivesPage() {
   });
   const [savingPost, setSavingPost] = useState(false);
   const [success, setSuccess] = useState('');
+  const [selectedSkills, setSelectedSkills] = useState([]);
+  const [skillSuggestions, setSkillSuggestions] = useState([]);
+  const [suggestingSkills, setSuggestingSkills] = useState(false);
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm();
+  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm();
 
   const fetchDrives = async () => {
     try {
@@ -82,11 +85,14 @@ function AdminHiringDrivesPage() {
         }));
       await createHiringDrive({
         ...data,
+        requiredSkills: selectedSkills.length > 0 ? selectedSkills.join(', ') : (data.requiredSkills || ''),
         description: data.jobDescription || '',
         publishedToBoard: publishOnCreate,
         customFields: cleanedFields,
       });
       reset();
+      setSelectedSkills([]);
+      setSkillSuggestions([]);
       setPublishOnCreate(false);
       setCreateCustomFields([]);
       setCreateOpen(false);
@@ -363,12 +369,74 @@ function AdminHiringDrivesPage() {
               error={Boolean(errors.jobDescription)}
               helperText={errors.jobDescription?.message}
             />
-            <TextField
-              label="Required Skills (comma-separated)"
-              fullWidth
-              placeholder="e.g. Java, Spring Boot, PostgreSQL, React"
-              {...register('requiredSkills')}
-            />
+            <Box>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                  REQUIRED SKILLS (TYPE &amp; PRESS ENTER OR PICK SUGGESTIONS)
+                </Typography>
+                <Button
+                  size="small"
+                  variant="text"
+                  startIcon={<AutoAwesome fontSize="small" />}
+                  disabled={suggestingSkills}
+                  onClick={async () => {
+                    setSuggestingSkills(true);
+                    try {
+                      const res = await suggestRequiredSkills({
+                        title: watch('title') || '',
+                        jobDescription: watch('jobDescription') || '',
+                        query: '',
+                      });
+                      const list = res.data || [];
+                      setSkillSuggestions(list);
+                      if (list.length > 0 && selectedSkills.length === 0) {
+                        setSelectedSkills(list.slice(0, 6));
+                      }
+                    } catch {
+                      setError('Could not fetch skill suggestions right now.');
+                    } finally {
+                      setSuggestingSkills(false);
+                    }
+                  }}
+                >
+                  {suggestingSkills ? 'Suggesting...' : 'Suggest Skills from JD'}
+                </Button>
+              </Box>
+              <Autocomplete
+                multiple
+                freeSolo
+                options={skillSuggestions}
+                value={selectedSkills}
+                onChange={(_, newValue) => {
+                  const cleaned = newValue
+                    .map((v) => String(v).trim())
+                    .filter(Boolean);
+                  setSelectedSkills([...new Set(cleaned)]);
+                }}
+                onInputChange={(_, inputVal, reason) => {
+                  if (reason !== 'input' || inputVal.trim().length < 2) return;
+                  suggestRequiredSkills({
+                    title: watch('title') || '',
+                    jobDescription: watch('jobDescription') || '',
+                    query: inputVal.trim(),
+                  })
+                    .then((res) => setSkillSuggestions(res.data || []))
+                    .catch(() => {});
+                }}
+                renderTags={(value, getTagProps) =>
+                  value.map((option, index) => (
+                    <Chip variant="outlined" label={option} size="small" {...getTagProps({ index })} />
+                  ))
+                }
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    size="small"
+                    placeholder="Type a skill (e.g. Java, Figma, Selenium) and press Enter..."
+                  />
+                )}
+              />
+            </Box>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 label="Drive Open Date (Applications Start) *"
