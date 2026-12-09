@@ -491,7 +491,6 @@ public class CandidateServiceImpl implements CandidateService {
         resp.put("branch", candidate.getBranch());
         resp.put("graduationYear", candidate.getGraduationYear());
         resp.put("resumeUrl", candidate.getResumeUrl());
-        resp.put("customResponses", candidate.getCustomResponses());
         resp.put("status", candidate.getStatus().name());
         resp.put("experienceType", mapped.getExperienceType());
         resp.put("experienceYears", mapped.getExperienceYears());
