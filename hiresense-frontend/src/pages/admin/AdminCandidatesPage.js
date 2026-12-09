@@ -320,7 +320,7 @@ function AdminCandidatesPage() {
           <Button
             variant="contained"
             startIcon={<Add />}
-            onClick={() => { setEditingCandidate(null); reset({}); setAddMode('manual'); setImportUrlError(''); setAddOpen(true); }}
+            onClick={() => { reset({}); setAddMode('manual'); setImportUrlError(''); setAddOpen(true); }}
             sx={{ whiteSpace: 'nowrap' }}
           >
             Add Candidates
