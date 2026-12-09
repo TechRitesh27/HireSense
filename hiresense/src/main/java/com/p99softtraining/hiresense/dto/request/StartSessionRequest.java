@@ -17,4 +17,8 @@ public class StartSessionRequest {
     @Min(1)
     @Max(50)
     private int questionCount;
+
+    private String topics;
+
+    private boolean includeProjectQuestions = false;
 }

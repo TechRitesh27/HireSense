@@ -89,8 +89,16 @@ public class InterviewExecutionServiceImpl implements InterviewExecutionService 
         HiringDrive drive = session.getInterviewRound().getHiringDrive();
         List<String> requiredSkills = parseSkills(drive.getRequiredSkills());
 
+        List<String> projectSummaries = (profile != null && profile.getProjects() != null)
+                ? profile.getProjects().stream()
+                        .map(p -> p.getProjectName() + " (" + (p.getTechStack() != null ? p.getTechStack() : "") + "): "
+                                + (p.getDescription() != null ? p.getDescription() : ""))
+                        .toList()
+                : List.of();
+
         List<GeneratedQuestion> generatedQuestions = aiQuestionGenerator.generate(
                 primarySkills, secondarySkills, requiredSkills, drive.getJobDescription(),
+                request.getTopics(), request.isIncludeProjectQuestions(), projectSummaries,
                 request.getDifficultyLevel(), request.getQuestionCount());
 
         // 8. Persist each GeneratedQuestion as an InterviewQuestion with source=AI_GENERATED

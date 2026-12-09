@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -24,11 +25,14 @@ public class AiQuestionGenerator {
      * Kept package-private so unit tests can assert on its content.
      */
     static final String SYSTEM_PROMPT =
-            "You are an interview question generator. Given job description context, JD required skills, " +
-            "candidate primary skills, secondary skills, difficulty level, and a count, generate exactly {count} interview questions. " +
+            "You are a principal technical interviewer (Google / InterviewBit / GeeksforGeeks caliber). " +
+            "Given job description context, JD required skills, candidate primary skills, secondary skills, " +
+            "optional interviewer focus topics, difficulty level, and a count, generate exactly {count} high-quality, " +
+            "specific, practical interview questions. Avoid vague textbook prompts like 'explain core concepts of X'; " +
+            "instead ask concrete questions about internals, debugging scenarios, edge cases, performance, and design trade-offs. " +
             "When JD required skills or job description are provided, allocate ~70% of questions to JD-required competencies " +
             "and ~30% to verifying the candidate's resume skills/projects. Otherwise allocate ~80% to primary skills and ~20% to secondary skills. " +
-            "Difficulty: EASY=conceptual/definitions, MEDIUM=applied/problem-solving, HARD=deep/system-design. " +
+            "Difficulty: EASY=clear foundational/conceptual, MEDIUM=applied debugging & problem-solving, HARD=deep internals & system-design. " +
             "Return a JSON array: [{\"questionText\": \"...\", \"skill\": \"...\", \"difficultyLevel\": \"EASY|MEDIUM|HARD\"}]. " +
             "Every element must have a non-blank questionText and a valid difficultyLevel.";
     private final ChatClient chatClient;
@@ -60,7 +64,24 @@ public class AiQuestionGenerator {
             DifficultyLevel difficulty,
             int count
     ) {
-        String userPrompt = buildUserPrompt(primarySkills, secondarySkills, requiredSkills, jobDescription, difficulty, count);
+        return generate(primarySkills, secondarySkills, requiredSkills, jobDescription,
+                null, false, List.of(), difficulty, count);
+    }
+
+    public List<GeneratedQuestion> generate(
+            List<String> primarySkills,
+            List<String> secondarySkills,
+            List<String> requiredSkills,
+            String jobDescription,
+            String focusTopics,
+            boolean includeProjectQuestions,
+            List<String> candidateProjects,
+            DifficultyLevel difficulty,
+            int count
+    ) {
+        String userPrompt = buildUserPrompt(
+                primarySkills, secondarySkills, requiredSkills, jobDescription,
+                focusTopics, includeProjectQuestions, candidateProjects, difficulty, count);
 
         try {
             List<GeneratedQuestion> result = callLlm(userPrompt);
@@ -78,18 +99,28 @@ public class AiQuestionGenerator {
             log.warn("LLM interview question generation unavailable ({}); using curated skill-based fallback.", ex.getMessage());
         }
 
-        return generateDeterministic(primarySkills, secondarySkills, requiredSkills, difficulty, count);
+        return generateDeterministic(
+                primarySkills, secondarySkills, requiredSkills,
+                focusTopics, includeProjectQuestions, candidateProjects, difficulty, count);
     }
 
     private List<GeneratedQuestion> generateDeterministic(
             List<String> primarySkills,
             List<String> secondarySkills,
             List<String> requiredSkills,
+            String focusTopics,
+            boolean includeProjectQuestions,
+            List<String> candidateProjects,
             DifficultyLevel difficulty,
             int count
     ) {
         DifficultyLevel diff = difficulty != null ? difficulty : DifficultyLevel.MEDIUM;
         Set<String> targetSkills = new LinkedHashSet<>();
+        if (focusTopics != null && !focusTopics.isBlank()) {
+            for (String t : focusTopics.split(",")) {
+                if (!t.isBlank()) targetSkills.add(t.trim());
+            }
+        }
         if (requiredSkills != null) requiredSkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
         if (primarySkills != null) primarySkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
         if (secondarySkills != null) secondarySkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
@@ -97,35 +128,39 @@ public class AiQuestionGenerator {
             targetSkills.addAll(List.of("Core Technical", "Problem Solving", "System Design", "Database"));
         }
 
-        List<GeneratedQuestion> pool = new ArrayList<>();
-        for (String skill : targetSkills) {
-            if (diff == DifficultyLevel.EASY) {
-                pool.add(new GeneratedQuestion(
-                        "Explain the core concepts and most common real-world use cases of " + skill + ".",
-                        skill, diff));
-                pool.add(new GeneratedQuestion(
-                        "What common pitfalls or mistakes do developers run into when working with " + skill + ", and how do you avoid them?",
-                        skill, diff));
-            } else if (diff == DifficultyLevel.HARD) {
-                pool.add(new GeneratedQuestion(
-                        "How would you design a high-throughput, fault-tolerant production component using " + skill + "? Discuss bottlenecks and trade-offs.",
-                        skill, diff));
-                pool.add(new GeneratedQuestion(
-                        "Describe a complex debugging or performance optimization challenge you solved involving " + skill + ".",
-                        skill, diff));
-            } else {
-                pool.add(new GeneratedQuestion(
-                        "Walk through how you used " + skill + " in a recent project. What architectural or implementation decisions did you make?",
-                        skill, diff));
-                pool.add(new GeneratedQuestion(
-                        "How do you test, debug, and ensure reliability in code built with " + skill + "?",
-                        skill, diff));
+        List<GeneratedQuestion> projectPool = new ArrayList<>();
+        if (includeProjectQuestions && candidateProjects != null) {
+            for (String proj : candidateProjects) {
+                if (proj != null && !proj.isBlank()) {
+                    String projName = proj.contains(":") ? proj.substring(0, proj.indexOf(':')).trim() : proj.trim();
+                    projectPool.add(new GeneratedQuestion(
+                            "Walk through your project '" + projName + "'. What was your end-to-end architecture, key technical challenges, and trade-offs?",
+                            "Project Deep-Dive", diff));
+                    projectPool.add(new GeneratedQuestion(
+                            "In '" + projName + "', how would you scale or improve reliability/security if traffic grew 10x?",
+                            "Project Architecture", diff));
+                }
             }
         }
 
-        Collections.shuffle(pool);
-        int bounded = Math.max(1, Math.min(count, pool.size()));
-        return pool.subList(0, bounded);
+        List<GeneratedQuestion> skillPool = new ArrayList<>();
+        for (String skill : targetSkills) {
+            skillPool.addAll(curatedQuestionsForSkill(skill, diff));
+        }
+
+        Collections.shuffle(projectPool);
+        Collections.shuffle(skillPool);
+
+        List<GeneratedQuestion> combined = new ArrayList<>();
+        if (includeProjectQuestions && !projectPool.isEmpty()) {
+            int projectTarget = Math.min(projectPool.size(), Math.max(1, count / 3));
+            combined.addAll(projectPool.subList(0, projectTarget));
+        }
+        for (GeneratedQuestion sq : skillPool) {
+            if (combined.size() >= count) break;
+            combined.add(sq);
+        }
+        return combined.subList(0, Math.min(count, combined.size()));
     }
 
     // -------------------------------------------------------------------------
@@ -137,6 +172,9 @@ public class AiQuestionGenerator {
             List<String> secondarySkills,
             List<String> requiredSkills,
             String jobDescription,
+            String focusTopics,
+            boolean includeProjectQuestions,
+            List<String> candidateProjects,
             DifficultyLevel difficulty,
             int count
     ) {
@@ -156,15 +194,122 @@ public class AiQuestionGenerator {
                 ? "(not specified)"
                 : jobDescription.strip();
 
+        String topicsLine = (focusTopics != null && !focusTopics.isBlank())
+                ? "\nInterviewer Requested Focus Topics (prioritize these): " + focusTopics.strip()
+                : "";
+
+        String projectsSection = "";
+        if (includeProjectQuestions) {
+            String projText = (candidateProjects != null && !candidateProjects.isEmpty())
+                    ? String.join(" | ", candidateProjects)
+                    : "(No extracted projects; ask practical implementation questions based on candidate's hands-on work)";
+            projectsSection = "\nProject-Based Questions Requested: YES — include ~30% (at least 1-2) deep-dive questions specifically referencing the candidate's projects: " + projText;
+        }
+
         return String.format(
+                "Variation Seed: %s%n" +
                 "Job Description: %s%n" +
                 "JD Required Skills: %s%n" +
                 "Candidate Primary Skills: %s%n" +
-                "Candidate Secondary Skills: %s%n" +
+                "Candidate Secondary Skills: %s%s%s%n" +
                 "Difficulty: %s%n" +
                 "Count: %d",
-                jdText, jdSkills, primary, secondary, difficulty.name(), count
+                UUID.randomUUID().toString().substring(0, 6),
+                jdText, jdSkills, primary, secondary, topicsLine, projectsSection, difficulty.name(), count
         );
+    }
+
+    private List<GeneratedQuestion> curatedQuestionsForSkill(String skill, DifficultyLevel diff) {
+        String s = skill.toLowerCase();
+        List<GeneratedQuestion> list = new ArrayList<>();
+
+        if (s.contains("java") && !s.contains("javascript")) {
+            if (diff == DifficultyLevel.EASY) {
+                list.add(new GeneratedQuestion("What is the contract between equals() and hashCode() in Java, and what happens in a HashMap if you break it?", skill, diff));
+                list.add(new GeneratedQuestion("Explain the difference between String, StringBuilder, and StringBuffer in Java. When would you choose each?", skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("How does Java's ConcurrentHashMap achieve thread safety without locking the entire map, and how did its design change in Java 8+?", skill, diff));
+                list.add(new GeneratedQuestion("Explain how G1GC / JVM memory regions work and how you would diagnose a memory leak or OutOfMemoryError in production.", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("Compare checked vs unchecked exceptions in Java and how CompletableFuture handles exceptions in async pipelines.", skill, diff));
+                list.add(new GeneratedQuestion("How do volatile, synchronized, and AtomicInteger differ in Java concurrency? Give a scenario where volatile alone is insufficient.", skill, diff));
+            }
+        } else if (s.contains("spring")) {
+            if (diff == DifficultyLevel.EASY) {
+                list.add(new GeneratedQuestion("How do @Component, @Service, @Repository, and @Controller differ in Spring, and how does dependency injection work?", skill, diff));
+                list.add(new GeneratedQuestion("Explain the difference between @RequestParam, @PathVariable, and @RequestBody in Spring Boot REST controllers.", skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("Why can @Transactional fail when a method calls another @Transactional method inside the same Spring bean (self-invocation)? How do you fix it?", skill, diff));
+                list.add(new GeneratedQuestion("How would you handle idempotency, retries, and distributed locking in a Spring Boot microservice under high concurrency?", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("How do you solve the N+1 query problem in Spring Data JPA / Hibernate?", skill, diff));
+                list.add(new GeneratedQuestion("Explain how Spring Security filter chains and JWT authentication work in a stateless REST API.", skill, diff));
+            }
+        } else if (s.contains("react") || s.contains("javascript") || s.contains("typescript") || s.contains("frontend")) {
+            if (diff == DifficultyLevel.EASY) {
+                list.add(new GeneratedQuestion("What is the difference between state and props in React, and why shouldn't you mutate state directly?", skill, diff));
+                list.add(new GeneratedQuestion("Explain the JavaScript event loop, microtask queue (Promises), and macrotask queue (setTimeout) with execution order.", skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("How does React's reconciliation algorithm work, and when would useMemo/useCallback actually hurt rather than help performance?", skill, diff));
+                list.add(new GeneratedQuestion("How would you diagnose and fix memory leaks, stale closures, and race conditions in React data-fetching effects?", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("Why are array indices problematic as React 'key' props in dynamic lists, and how does React use keys during re-renders?", skill, diff));
+                list.add(new GeneratedQuestion("Explain closures and 'this' binding in JavaScript with a practical bug example.", skill, diff));
+            }
+        } else if (s.contains("sql") || s.contains("postgres") || s.contains("mysql") || s.contains("dbms") || s.contains("database")) {
+            if (diff == DifficultyLevel.EASY) {
+                list.add(new GeneratedQuestion("What is the difference between INNER JOIN, LEFT JOIN, and WHERE vs HAVING in SQL?", skill, diff));
+                list.add(new GeneratedQuestion("Explain ACID properties in a relational database with a real banking or order-processing example.", skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("A SQL query on a 50M-row table suddenly slowed down. How do you use EXPLAIN ANALYZE, composite indexes, and query rewriting to diagnose and fix it?", skill, diff));
+                list.add(new GeneratedQuestion("Compare optimistic vs pessimistic locking and explain phantom reads under different SQL isolation levels.", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("How do B-Tree indexes speed up SELECT queries, and why can having too many indexes hurt INSERT/UPDATE performance?", skill, diff));
+                list.add(new GeneratedQuestion("Write or explain a SQL query to find the second highest salary per department without using LIMIT.", skill, diff));
+            }
+        } else if (s.contains("python") || s.contains("django") || s.contains("fastapi")) {
+            if (diff == DifficultyLevel.EASY) {
+                list.add(new GeneratedQuestion("What is the difference between a list, tuple, and set in Python, and when is each most efficient?", skill, diff));
+                list.add(new GeneratedQuestion("Explain mutable default arguments in Python functions — why is def foo(a=[]) a classic bug?", skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("How does Python's GIL affect CPU-bound vs I/O-bound workloads, and when would you choose asyncio vs multiprocessing?", skill, diff));
+                list.add(new GeneratedQuestion("Explain how Python descriptors, metaclasses, or context managers work under the hood.", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("How do generators and 'yield' save memory compared to returning a full list, and how do decorators wrap functions?", skill, diff));
+                list.add(new GeneratedQuestion("Compare shallow copy vs deep copy in Python and give an example where shallow copy causes unintended mutations.", skill, diff));
+            }
+        } else if (s.contains("qa") || s.contains("test") || s.contains("selenium") || s.contains("cypress")) {
+            if (diff == DifficultyLevel.EASY) {
+                list.add(new GeneratedQuestion("Explain the difference between Smoke, Sanity, and Regression testing, and when each is executed in a release cycle.", skill, diff));
+                list.add(new GeneratedQuestion("How do you write a clear, reproducible bug report for an intermittent UI or API failure?", skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("How do you eliminate flaky tests in an end-to-end Selenium/Cypress suite running in CI/CD?", skill, diff));
+                list.add(new GeneratedQuestion("Design a test strategy (unit, integration, contract, performance) for a payment checkout API.", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("How do you test REST APIs for edge cases such as idempotency, pagination, auth failures, and rate limiting?", skill, diff));
+                list.add(new GeneratedQuestion("Compare implicit, explicit, and fluent waits in browser automation — why should Thread.sleep be avoided?", skill, diff));
+            }
+        } else if (s.contains("system") || s.contains("microservice") || s.contains("docker") || s.contains("aws") || s.contains("kafka") || s.contains("redis")) {
+            if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("Design a rate limiter or distributed notification queue that handles spikes without dropping messages. Discuss trade-offs.", skill, diff));
+                list.add(new GeneratedQuestion("How do you handle distributed transactions across microservices (Saga pattern vs 2PC) when a downstream service fails?", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("Explain caching strategies (cache-aside, write-through) and how you prevent cache stampede or stale reads.", skill, diff));
+                list.add(new GeneratedQuestion("How do circuit breakers, timeouts, and exponential backoff protect microservices from cascading failures?", skill, diff));
+            }
+        } else {
+            if (diff == DifficultyLevel.EASY) {
+                list.add(new GeneratedQuestion("What problem does " + skill + " solve, and what are its core building blocks in day-to-day work?", skill, diff));
+                list.add(new GeneratedQuestion("What is a common beginner mistake in " + skill + " and how do you avoid it?", skill, diff));
+            } else if (diff == DifficultyLevel.HARD) {
+                list.add(new GeneratedQuestion("If a production system built with " + skill + " is experiencing high latency or failures under load, how do you profile and fix it?", skill, diff));
+                list.add(new GeneratedQuestion("Discuss an architectural trade-off you had to make when scaling " + skill + " in a real project.", skill, diff));
+            } else {
+                list.add(new GeneratedQuestion("Describe a tricky bug or edge case you encountered while using " + skill + " and how you resolved it.", skill, diff));
+                list.add(new GeneratedQuestion("How do you structure, test, and maintain code or workflows using " + skill + "?", skill, diff));
+            }
+        }
+        return list;
     }
 
     private List<GeneratedQuestion> callLlm(String userPrompt) {

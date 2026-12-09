@@ -4,10 +4,10 @@ import {
   Chip, Stack, Divider, CircularProgress, Alert, LinearProgress,
   Grid, Tabs, Tab,
 } from '@mui/material';
-import { Restore } from '@mui/icons-material';
+import { Restore, Description, Email, Phone, School, WorkOutline } from '@mui/icons-material';
 import { useParams, useLocation } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { DriveNavHeader } from '../../components/ui';
+import { DriveNavHeader, ResumePreviewDialog, BarChartCard } from '../../components/ui';
 import { getCandidateProfile } from '../../api/resumeApi';
 import { getCandidateHistory, reopenCandidate } from '../../api/candidateApi';
 import { getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
@@ -30,6 +30,7 @@ function AdminCandidateDetailPage() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
+  const [resumeOpen, setResumeOpen] = useState(false);
 
   // Load automatically parsed profile + round history
   const fetchProfile = useCallback(async () => {
@@ -66,14 +67,20 @@ function AdminCandidateDetailPage() {
   };
 
   const currentStatus = history?.status || 'IMPORTED';
+  const displayName = history?.fullName || candidateName;
+
+  const skillChartData = (history?.skillBreakdown || []).map((s) => ({
+    label: `${s.skill} (${s.goodCount}G · ${s.averageCount}A · ${s.poorCount}P)`,
+    value: s.scorePct,
+  }));
 
   return (
     <AdminLayout>
-      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="candidates" extraCrumb={candidateName} />
+      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="candidates" extraCrumb={displayName} />
 
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
         <Box>
-          <Typography variant="h5" sx={{ mb: 0.5 }}>{candidateName}</Typography>
+          <Typography variant="h5" sx={{ mb: 0.5 }}>{displayName}</Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
             Workflow: {getCandidateWorkflowLabel(currentStatus)} · {getCandidateWorkflowHint(currentStatus)}
           </Typography>
@@ -93,18 +100,30 @@ function AdminCandidateDetailPage() {
             </Stack>
           )}
         </Box>
-        {currentStatus === 'REJECTED' && hiringDriveId && (
-          <Button
-            variant="outlined"
-            color="warning"
-            size="small"
-            startIcon={<Restore fontSize="small" />}
-            disabled={reopening}
-            onClick={handleReopen}
-          >
-            {reopening ? 'Reopening...' : 'Reopen Candidate'}
-          </Button>
-        )}
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+          {history?.resumeUrl && (
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<Description fontSize="small" />}
+              onClick={() => setResumeOpen(true)}
+            >
+              View Resume
+            </Button>
+          )}
+          {currentStatus === 'REJECTED' && hiringDriveId && (
+            <Button
+              variant="outlined"
+              color="warning"
+              size="small"
+              startIcon={<Restore fontSize="small" />}
+              disabled={reopening}
+              onClick={handleReopen}
+            >
+              {reopening ? 'Reopening...' : 'Reopen Candidate'}
+            </Button>
+          )}
+        </Box>
       </Box>
       {actionMessage && (
         <Alert severity="info" sx={{ mb: 2 }} onClose={() => setActionMessage('')}>
@@ -118,8 +137,79 @@ function AdminCandidateDetailPage() {
         <Tab label="Session Questions" />
       </Tabs>
 
-      {/* ── Tab 0: Work Experience (for experienced) + Resume Profile & ATS Score ── */}
+      {/* ── Tab 0: Personal Details + Work Experience + Skill Bar Chart + Resume Profile & ATS ── */}
       <TabPanel value={tab} index={0}>
+        {history && (
+          <Card variant="outlined" sx={{ mb: 3 }}>
+            <CardHeader
+              title="Personal & Profile Details"
+              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+              action={
+                <Chip
+                  label={history.experienceType === 'EXPERIENCED' ? 'Experienced' : 'Fresher / Student'}
+                  size="small"
+                  variant="outlined"
+                  sx={{ mr: 1, mt: 0.5 }}
+                />
+              }
+            />
+            <Divider />
+            <CardContent>
+              <Grid container spacing={2.5}>
+                <Grid item xs={12} md={4}>
+                  <Stack spacing={1}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Email fontSize="small" color="action" />
+                      <Typography variant="body2">{history.email || '—'}</Typography>
+                    </Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Phone fontSize="small" color="action" />
+                      <Typography variant="body2">{history.phone || '—'}</Typography>
+                    </Box>
+                  </Stack>
+                </Grid>
+                <Grid item xs={12} md={4}>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                    <School fontSize="small" color="action" sx={{ mt: 0.25 }} />
+                    <Box>
+                      <Typography variant="body2" fontWeight={600}>
+                        {history.collegeName || 'College not specified'}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {[history.degree, history.branch, history.graduationYear].filter(Boolean).join(' · ') || 'Degree details not provided'}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Grid>
+                <Grid item xs={12} md={4}>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                    <WorkOutline fontSize="small" color="action" sx={{ mt: 0.25 }} />
+                    <Box>
+                      <Typography variant="body2" fontWeight={600}>
+                        {history.currentRole ? `${history.currentRole}${history.currentCompany ? ` @ ${history.currentCompany}` : ''}` : 'No current role'}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {history.experienceYears != null ? `${history.experienceYears} yr(s) experience` : 'Experience not specified'}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Grid>
+              </Grid>
+            </CardContent>
+          </Card>
+        )}
+
+        {skillChartData.length > 0 && (
+          <Box sx={{ mb: 3 }}>
+            <BarChartCard
+              title="Skill-Wise Interview Evaluation"
+              subtitle="Weighted performance across evaluated interview questions (Good = 100%, Average = 50%, Poor = 0%)"
+              data={skillChartData}
+              formatValue={(v) => `${v}%`}
+            />
+          </Box>
+        )}
+
         {(history?.experienceType === 'EXPERIENCED' || history?.experiences?.length > 0 || history?.currentCompany) && (
           <Card variant="outlined" sx={{ mb: 3 }}>
             <CardHeader
@@ -391,6 +481,12 @@ function AdminCandidateDetailPage() {
           and the questions appear inside the active interview session view.
         </Typography>
       </TabPanel>
+      <ResumePreviewDialog
+        open={resumeOpen}
+        onClose={() => setResumeOpen(false)}
+        resumeUrl={history?.resumeUrl}
+        fileName={`${displayName}_Resume`}
+      />
     </AdminLayout>
   );
 }

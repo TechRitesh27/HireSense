@@ -11,7 +11,11 @@ import com.p99softtraining.hiresense.entity.Company;
 import com.p99softtraining.hiresense.entity.EvaluationResult;
 import com.p99softtraining.hiresense.entity.HiringDrive;
 import com.p99softtraining.hiresense.entity.InterviewRound;
+import com.p99softtraining.hiresense.entity.InterviewSession;
+import com.p99softtraining.hiresense.entity.SessionQuestionEval;
 import com.p99softtraining.hiresense.enums.CandidateStatus;
+import com.p99softtraining.hiresense.enums.SessionStatus;
+import com.p99softtraining.hiresense.enums.Verdict;
 import com.p99softtraining.hiresense.exception.ResourceAlreadyExistsException;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.mapper.CandidateMapper;
@@ -23,6 +27,8 @@ import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.EvaluationResultRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.repository.InterviewRoundRepository;
+import com.p99softtraining.hiresense.repository.InterviewSessionRepository;
+import com.p99softtraining.hiresense.repository.SessionQuestionEvalRepository;
 import com.p99softtraining.hiresense.service.CandidateService;
 import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
@@ -51,6 +57,8 @@ public class CandidateServiceImpl implements CandidateService {
     private final HiringDriveRepository hiringDriveRepository;
     private final InterviewRoundRepository roundRepository;
     private final EvaluationResultRepository evaluationResultRepository;
+    private final InterviewSessionRepository sessionRepository;
+    private final SessionQuestionEvalRepository sessionQuestionEvalRepository;
     private final SecurityService securityService;
     private final EmailQueueService emailQueueService;
     private final ResumeIntelligenceService resumeIntelligenceService;
@@ -95,16 +103,9 @@ public class CandidateServiceImpl implements CandidateService {
             throw new ResourceNotFoundException("Candidate not found");
         }
 
-        String newEmail = request.getEmail().trim();
-        if (!candidate.getEmail().equalsIgnoreCase(newEmail)
-                && candidateRepository.existsByHiringDriveIdAndEmailIgnoreCase(hiringDrive.getId(), newEmail)) {
-            throw new ResourceAlreadyExistsException("Another candidate with this email already exists in this hiring drive");
-        }
-
         String oldResumeUrl = candidate.getResumeUrl();
-        candidate.setFullName(request.getFullName().trim());
-        candidate.setEmail(newEmail);
-        candidate.setPhone(request.getPhone());
+        // Primary candidate details (fullName, email, phone) are locked once in a drive
+        // so admins cannot alter candidate identity; only supplementary/resume fields can be updated.
         candidate.setCollegeName(request.getCollegeName());
         candidate.setDegree(request.getDegree());
         candidate.setBranch(request.getBranch());
@@ -150,21 +151,13 @@ public class CandidateServiceImpl implements CandidateService {
             throw new ResourceNotFoundException("Candidate not found");
         }
 
-        entityManager.createNativeQuery(
-                "DELETE FROM interview_questions WHERE interview_session_id IN (SELECT id FROM interview_sessions WHERE candidate_id = :cid)")
-                .setParameter("cid", candidateId).executeUpdate();
-        entityManager.createNativeQuery("DELETE FROM evaluation_results WHERE candidate_id = :cid")
-                .setParameter("cid", candidateId).executeUpdate();
-        entityManager.createNativeQuery("DELETE FROM interview_sessions WHERE candidate_id = :cid")
-                .setParameter("cid", candidateId).executeUpdate();
-        entityManager.createNativeQuery("DELETE FROM interviewer_assignments WHERE candidate_id = :cid")
-                .setParameter("cid", candidateId).executeUpdate();
-        entityManager.createNativeQuery("DELETE FROM assessment_submissions WHERE candidate_id = :cid")
-                .setParameter("cid", candidateId).executeUpdate();
-        entityManager.createNativeQuery("DELETE FROM candidate_profiles WHERE candidate_id = :cid")
-                .setParameter("cid", candidateId).executeUpdate();
-
-        candidateRepository.delete(candidate);
+        // Soft delete: archive/reject the candidate instead of permanently deleting records
+        candidate.setStatus(CandidateStatus.REJECTED);
+        if (candidate.getEliminatedRoundName() == null || candidate.getEliminatedRoundName().isBlank()) {
+            candidate.setEliminatedRoundName("Removed by Admin");
+        }
+        candidate.setDecisionNotes("Candidate archived/removed from active drive by admin.");
+        candidateRepository.save(candidate);
     }
 
     @Override
@@ -455,10 +448,50 @@ public class CandidateServiceImpl implements CandidateService {
         }
 
         CandidateResponse mapped = candidateMapper.toResponse(candidate);
+
+        // Compute skill-wise evaluation breakdown from completed interview sessions
+        Map<String, int[]> skillCounts = new LinkedHashMap<>();
+        List<InterviewSession> completedSessions = sessionRepository
+                .findByCandidateIdAndInterviewRound_HiringDriveId(candidateId, hiringDriveId)
+                .stream()
+                .filter(s -> s.getStatus() == SessionStatus.COMPLETED)
+                .toList();
+        for (InterviewSession session : completedSessions) {
+            for (SessionQuestionEval ev : sessionQuestionEvalRepository.findByInterviewSessionId(session.getId())) {
+                if (ev.getVerdict() == null) continue;
+                String rawSkill = ev.getInterviewQuestion().getSkill();
+                String skillName = (rawSkill == null || rawSkill.isBlank()) ? "General" : rawSkill.trim();
+                int[] counts = skillCounts.computeIfAbsent(skillName, k -> new int[3]);
+                if (ev.getVerdict() == Verdict.GOOD) counts[0]++;
+                else if (ev.getVerdict() == Verdict.AVERAGE) counts[1]++;
+                else if (ev.getVerdict() == Verdict.POOR) counts[2]++;
+            }
+        }
+        List<Map<String, Object>> skillBreakdown = skillCounts.entrySet().stream().map(e -> {
+            int g = e.getValue()[0], a = e.getValue()[1], p = e.getValue()[2];
+            int total = g + a + p;
+            int scorePct = total > 0 ? (int) Math.round(((g * 1.0 + a * 0.5) / total) * 100.0) : 0;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("skill", e.getKey());
+            item.put("goodCount", g);
+            item.put("averageCount", a);
+            item.put("poorCount", p);
+            item.put("totalEvaluated", total);
+            item.put("scorePct", scorePct);
+            return item;
+        }).toList();
+
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("candidateId", candidate.getId());
         resp.put("fullName", candidate.getFullName());
         resp.put("email", candidate.getEmail());
+        resp.put("phone", candidate.getPhone());
+        resp.put("collegeName", candidate.getCollegeName());
+        resp.put("degree", candidate.getDegree());
+        resp.put("branch", candidate.getBranch());
+        resp.put("graduationYear", candidate.getGraduationYear());
+        resp.put("resumeUrl", candidate.getResumeUrl());
+        resp.put("customResponses", candidate.getCustomResponses());
         resp.put("status", candidate.getStatus().name());
         resp.put("experienceType", mapped.getExperienceType());
         resp.put("experienceYears", mapped.getExperienceYears());
@@ -471,6 +504,7 @@ public class CandidateServiceImpl implements CandidateService {
         resp.put("eliminatedRoundName", candidate.getEliminatedRoundName());
         resp.put("decisionNotes", candidate.getDecisionNotes());
         resp.put("rounds", roundHistory);
+        resp.put("skillBreakdown", skillBreakdown);
         return resp;
     }
 

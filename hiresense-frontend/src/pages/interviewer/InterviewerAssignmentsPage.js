@@ -3,12 +3,13 @@ import {
   Box, Typography, Card, CardContent, CardActions, Button,
   Chip, CircularProgress, Alert, Stack, TextField, MenuItem,
   Divider, Dialog, DialogTitle, DialogContent, DialogActions,
+  FormControlLabel, Checkbox, Grid, Avatar, Tabs, Tab, InputAdornment,
 } from '@mui/material';
-import { PlayArrow, PersonSearch } from '@mui/icons-material';
+import { PlayArrow, PersonSearch, Search, CheckCircleOutline, Schedule, AssignmentInd } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
 import { getAssignedCandidates, startSession } from '../../api/sessionApi';
-import { getCandidateWorkflowColor, getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
+import { tokens } from '../../theme/theme';
 
 const SESSION_STATUS_COLORS = {
   PENDING: 'default',
@@ -23,10 +24,17 @@ function InterviewerAssignmentsPage() {
   const [candidates, setCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Dialog state for starting a session
   const [startDialog, setStartDialog] = useState({ open: false, candidate: null });
-  const [startForm, setStartForm] = useState({ difficultyLevel: 'MEDIUM', questionCount: 10 });
+  const [startForm, setStartForm] = useState({
+    difficultyLevel: 'MEDIUM',
+    questionCount: 10,
+    topics: '',
+    includeProjectQuestions: false,
+  });
   const [starting, setStarting] = useState(false);
 
   const fetchCandidates = async () => {
@@ -44,7 +52,12 @@ function InterviewerAssignmentsPage() {
   useEffect(() => { fetchCandidates(); }, []);
 
   const openStartDialog = (candidate) => {
-    setStartForm({ difficultyLevel: 'MEDIUM', questionCount: 10 });
+    setStartForm({
+      difficultyLevel: 'MEDIUM',
+      questionCount: 10,
+      topics: '',
+      includeProjectQuestions: false,
+    });
     setStartDialog({ open: true, candidate });
   };
 
@@ -56,6 +69,8 @@ function InterviewerAssignmentsPage() {
       await startSession(candidate.sessionId, {
         difficultyLevel: startForm.difficultyLevel,
         questionCount: Number(startForm.questionCount),
+        topics: startForm.topics?.trim() || null,
+        includeProjectQuestions: Boolean(startForm.includeProjectQuestions),
       });
       navigate(`/interviewer/sessions/${candidate.sessionId}`);
     } catch (err) {
@@ -68,111 +83,195 @@ function InterviewerAssignmentsPage() {
     navigate(`/interviewer/sessions/${sessionId}`);
   };
 
+  const totalAssigned = candidates.length;
+  const pendingCount = candidates.filter((c) => c.sessionStatus === 'PENDING').length;
+  const inProgressCount = candidates.filter((c) => c.sessionStatus === 'IN_PROGRESS').length;
+  const completedCount = candidates.filter((c) => c.sessionStatus === 'COMPLETED').length;
+
+  const filteredCandidates = candidates.filter((c) => {
+    if (statusFilter !== 'ALL' && c.sessionStatus !== statusFilter) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      return (
+        (c.fullName || '').toLowerCase().includes(q) ||
+        (c.email || '').toLowerCase().includes(q) ||
+        (c.hiringDriveName || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
   return (
     <InterviewerLayout>
-      <Typography variant="h5" sx={{ mb: 3 }}>My Assigned Candidates</Typography>
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h5" fontWeight={700}>Interviewer Workbench</Typography>
+        <Typography variant="body2" color="text.secondary">
+          Review assigned candidates, inspect resume intelligence, and run structured technical interviews.
+        </Typography>
+      </Box>
+
+      {/* KPI Summary Cards */}
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        {[
+          { label: 'Total Assigned', value: totalAssigned, icon: <AssignmentInd fontSize="small" color="primary" /> },
+          { label: 'Ready to Start', value: pendingCount, icon: <Schedule fontSize="small" color="info" /> },
+          { label: 'Active Sessions', value: inProgressCount, icon: <PlayArrow fontSize="small" color="warning" /> },
+          { label: 'Completed', value: completedCount, icon: <CheckCircleOutline fontSize="small" color="success" /> },
+        ].map((kpi) => (
+          <Grid item xs={6} sm={3} key={kpi.label}>
+            <Card variant="outlined">
+              <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                    {kpi.label}
+                  </Typography>
+                  {kpi.icon}
+                </Box>
+                <Typography variant="h5" fontWeight={700}>
+                  {kpi.value}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        ))}
+      </Grid>
+
+      {/* Filter Tabs & Search */}
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2.5 }}>
+        <Tabs
+          value={statusFilter}
+          onChange={(_, v) => setStatusFilter(v)}
+          sx={{ borderBottom: 1, borderColor: 'divider', minHeight: 40 }}
+        >
+          <Tab value="ALL" label={`All (${totalAssigned})`} sx={{ minHeight: 40, textTransform: 'none' }} />
+          <Tab value="PENDING" label={`Pending (${pendingCount})`} sx={{ minHeight: 40, textTransform: 'none' }} />
+          <Tab value="IN_PROGRESS" label={`In Progress (${inProgressCount})`} sx={{ minHeight: 40, textTransform: 'none' }} />
+          <Tab value="COMPLETED" label={`Completed (${completedCount})`} sx={{ minHeight: 40, textTransform: 'none' }} />
+        </Tabs>
+
+        <TextField
+          size="small"
+          placeholder="Search candidate or drive..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          sx={{ minWidth: 240 }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <Search fontSize="small" color="action" />
+              </InputAdornment>
+            ),
+          }}
+        />
+      </Box>
 
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
-      ) : candidates.length === 0 ? (
+      ) : filteredCandidates.length === 0 ? (
         <Box sx={{ textAlign: 'center', mt: 8 }}>
-          <Typography color="text.secondary">No candidates assigned to you yet.</Typography>
+          <Typography color="text.secondary">
+            {candidates.length === 0 ? 'No candidates assigned to you yet.' : 'No candidates match the selected filter.'}
+          </Typography>
         </Box>
       ) : (
-        <Stack spacing={2} sx={{ maxWidth: 720 }}>
-          {candidates.map((c) => (
-            <Card key={c.candidateId} variant="outlined">
-              <CardContent>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                  <Box>
-                    <Typography fontWeight={600}>{c.fullName}</Typography>
-                    <Typography variant="body2" color="text.secondary">{c.email}</Typography>
-                  </Box>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+        <Grid container spacing={2}>
+          {filteredCandidates.map((c) => (
+            <Grid item xs={12} md={6} key={c.candidateId}>
+              <Card
+                variant="outlined"
+                sx={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  transition: 'border-color 0.15s ease',
+                  '&:hover': { borderColor: tokens.primary },
+                }}
+              >
+                <CardContent sx={{ flex: 1 }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5, mb: 1.5 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+                      <Avatar sx={{ width: 38, height: 38, bgcolor: tokens.primary, fontSize: 15, fontWeight: 600 }}>
+                        {c.fullName?.charAt(0).toUpperCase() || 'C'}
+                      </Avatar>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography fontWeight={600} noWrap>{c.fullName}</Typography>
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                          {c.email}
+                        </Typography>
+                      </Box>
+                    </Box>
                     {c.sessionStatus && (
                       <Chip
-                        label={c.sessionStatus}
+                        label={c.sessionStatus.replace('_', ' ')}
                         color={SESSION_STATUS_COLORS[c.sessionStatus] || 'default'}
                         size="small"
                       />
                     )}
-                    <Chip
-                      label={getCandidateWorkflowLabel('ASSIGNED')}
-                      color={getCandidateWorkflowColor('ASSIGNED')}
-                      size="small"
-                      variant="outlined"
-                    />
-                  </Stack>
-                </Box>
+                  </Box>
 
-                <Divider sx={{ my: 1.5 }} />
+                  <Divider sx={{ my: 1.25 }} />
 
-                <Typography variant="caption" color="text.secondary">
-                  <b>Drive:</b> {c.hiringDriveName}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                  {getCandidateWorkflowHint('ASSIGNED')}
-                </Typography>
-              </CardContent>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    <b>Drive:</b> {c.hiringDriveName}
+                  </Typography>
+                </CardContent>
 
-              <CardActions sx={{ px: 2, pb: 2, gap: 1, flexWrap: 'wrap' }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<PersonSearch />}
-                  onClick={() => navigate(`/interviewer/candidates/${c.candidateId}/profile`, {
-                    state: { candidateName: c.fullName },
-                  })}
-                >
-                  Profile
-                </Button>
-
-                {/* Session not yet started */}
-                {c.sessionId && c.sessionStatus === 'PENDING' && (
-                  <Button
-                    size="small"
-                    variant="contained"
-                    startIcon={<PlayArrow />}
-                    onClick={() => openStartDialog(c)}
-                  >
-                    Start Interview
-                  </Button>
-                )}
-
-                {/* Session in progress */}
-                {c.sessionId && c.sessionStatus === 'IN_PROGRESS' && (
-                  <Button
-                    size="small"
-                    variant="contained"
-                    color="warning"
-                    onClick={() => handleResumeSession(c.sessionId)}
-                  >
-                    Resume Interview
-                  </Button>
-                )}
-
-                {/* Session completed */}
-                {c.sessionId && c.sessionStatus === 'COMPLETED' && (
+                <CardActions sx={{ px: 2, pb: 2, pt: 0, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                   <Button
                     size="small"
                     variant="outlined"
-                    color="success"
-                    onClick={() => handleResumeSession(c.sessionId)}
+                    startIcon={<PersonSearch />}
+                    onClick={() => navigate(`/interviewer/candidates/${c.candidateId}/profile`, {
+                      state: { candidateName: c.fullName },
+                    })}
                   >
-                    View Session
+                    Resume Profile
                   </Button>
-                )}
 
-                {/* No session assigned yet */}
-                {!c.sessionId && (
-                  <Chip label="No session assigned" size="small" variant="outlined" />
-                )}
-              </CardActions>
-            </Card>
+                  {c.sessionId && c.sessionStatus === 'PENDING' && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      startIcon={<PlayArrow />}
+                      onClick={() => openStartDialog(c)}
+                    >
+                      Start Interview
+                    </Button>
+                  )}
+
+                  {c.sessionId && c.sessionStatus === 'IN_PROGRESS' && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="warning"
+                      startIcon={<PlayArrow />}
+                      onClick={() => handleResumeSession(c.sessionId)}
+                    >
+                      Resume Interview
+                    </Button>
+                  )}
+
+                  {c.sessionId && c.sessionStatus === 'COMPLETED' && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="success"
+                      onClick={() => handleResumeSession(c.sessionId)}
+                    >
+                      View Evaluation
+                    </Button>
+                  )}
+
+                  {!c.sessionId && (
+                    <Chip label="No session assigned" size="small" variant="outlined" />
+                  )}
+                </CardActions>
+              </Card>
+            </Grid>
           ))}
-        </Stack>
+        </Grid>
       )}
 
       {/* Start Session Dialog */}
@@ -204,6 +303,24 @@ function InterviewerAssignmentsPage() {
               value={startForm.questionCount}
               onChange={(e) => setStartForm((p) => ({ ...p, questionCount: e.target.value }))}
               helperText="Between 1 and 50"
+            />
+            <TextField
+              label="Focus Topics (Optional)"
+              fullWidth
+              placeholder="e.g. Spring Boot, SQL, System Design"
+              value={startForm.topics}
+              onChange={(e) => setStartForm((p) => ({ ...p, topics: e.target.value }))}
+              helperText="Leave blank to use JD & candidate resume skills"
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={Boolean(startForm.includeProjectQuestions)}
+                  onChange={(e) => setStartForm((p) => ({ ...p, includeProjectQuestions: e.target.checked }))}
+                />
+              }
+              label={<Typography variant="body2">Include project-based questions from candidate&apos;s resume</Typography>}
             />
           </Stack>
         </DialogContent>

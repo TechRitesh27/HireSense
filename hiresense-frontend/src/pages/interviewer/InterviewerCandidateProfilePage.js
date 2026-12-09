@@ -79,38 +79,30 @@ function InterviewerCandidateProfilePage() {
               />
               <Divider />
               <CardContent>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                  {(() => {
-                    const raw = profile.skills;
-                    let list = [];
-                    if (!raw) list = [];
-                    else if (Array.isArray(raw)) list = raw;
-                    else if (typeof raw === 'string') {
-                      try {
-                        const parsed = JSON.parse(raw);
-                        if (Array.isArray(parsed)) list = parsed;
-                        else if (parsed && typeof parsed === 'object') {
-                          if (Array.isArray(parsed.skills)) list = parsed.skills;
-                          else list = Object.values(parsed).flatMap(v => (typeof v === 'string' ? v.split(',') : []));
-                        } else {
-                          list = raw.split(',');
-                        }
-                      } catch (e) {
-                        list = raw.split(',');
-                      }
-                    } else if (typeof raw === 'object') {
-                      if (Array.isArray(raw.skills)) list = raw.skills;
-                      else list = Object.values(raw).flatMap(v => (typeof v === 'string' ? v.split(',') : []));
-                    }
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
+                  Primary Skills
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2 }}>
+                  {(profile.primarySkills?.length > 0 ? profile.primarySkills : (Array.isArray(profile.skills) ? profile.skills : [])).length > 0 ? (
+                    (profile.primarySkills?.length > 0 ? profile.primarySkills : profile.skills).map((skill) => (
+                      <Chip key={String(skill)} label={String(skill).trim()} size="small" variant="outlined" color="primary" />
+                    ))
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">No primary skills found.</Typography>
+                  )}
+                </Box>
 
-                    return list.length === 0 ? (
-                      <Typography variant="body2" color="text.secondary">No skills found.</Typography>
-                    ) : (
-                      list.map((skill) => (
-                        <Chip key={String(skill)} label={String(skill).trim()} size="small" variant="outlined" color="primary" />
-                      ))
-                    );
-                  })()}
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
+                  Secondary Skills
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                  {profile.secondarySkills?.length > 0 ? (
+                    profile.secondarySkills.map((skill) => (
+                      <Chip key={String(skill)} label={String(skill).trim()} size="small" variant="outlined" />
+                    ))
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">No secondary skills found.</Typography>
+                  )}
                 </Box>
                 {profile.parsedAt && (
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>

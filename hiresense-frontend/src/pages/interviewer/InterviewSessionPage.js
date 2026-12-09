@@ -3,15 +3,15 @@ import {
   Box, Typography, Accordion, AccordionSummary, AccordionDetails,
   TextField, Chip, Stack, Button, CircularProgress, Alert, Dialog,
   DialogTitle, DialogContent, DialogActions, Divider, LinearProgress,
-  ToggleButton, ToggleButtonGroup, MenuItem,
+  ToggleButton, ToggleButtonGroup, MenuItem, Grid, Card, CardContent, CardHeader,
 } from '@mui/material';
 import {
-  ExpandMore, CheckCircle, Send, ArrowBack, Add,
+  ExpandMore, CheckCircle, Send, ArrowBack, Add, Timer, PersonOutline,
 } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
 import { getSession, evaluateQuestion, submitSession, addCustomQuestion } from '../../api/sessionApi';
-import { getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
+import { getCandidateProfile } from '../../api/resumeApi';
 
 const DIFFICULTY_COLORS = { EASY: 'success', MEDIUM: 'warning', HARD: 'error' };
 const DIFFICULTY_LEVELS = ['EASY', 'MEDIUM', 'HARD'];
@@ -65,11 +65,21 @@ function InterviewSessionPage() {
   const [customForm, setCustomForm] = useState({ questionText: '', difficultyLevel: 'MEDIUM' });
   const [addingCustom, setAddingCustom] = useState(false);
 
+  // Candidate Quick Brief sidebar + live interview stopwatch
+  const [candidateProfile, setCandidateProfile] = useState(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
   const fetchSession = useCallback(async () => {
     try {
       const res = await getSession(sessionId);
       const s = res.data;
       setSession(s);
+
+      if (s?.candidateId) {
+        getCandidateProfile(s.candidateId)
+          .then((pRes) => setCandidateProfile(pRes.data))
+          .catch(() => {});
+      }
 
       // Seed eval state from server-side data (notes/verdict already persisted)
       setEvalState((prev) => {
@@ -91,6 +101,20 @@ function InterviewSessionPage() {
   useEffect(() => { fetchSession(); }, [fetchSession]);
 
   const isCompleted = session?.status === 'COMPLETED';
+
+  useEffect(() => {
+    if (!session || isCompleted) return;
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [session, isCompleted]);
+
+  const formatElapsed = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   const handleEvalSave = async (questionId) => {
     if (isCompleted) return;
@@ -163,8 +187,15 @@ function InterviewSessionPage() {
     return acc;
   }, {}) || {};
 
-  const evaluatedCount = session?.questions?.filter((q) => q.verdict).length || 0;
+  const evaluatedCount = session?.questions?.filter((q) => evalState[q.id]?.verdict || q.verdict).length || 0;
   const totalCount = session?.questions?.length || 0;
+  const verdictValues = Object.values(evalState).map((v) => v?.verdict).filter(Boolean);
+  const goodCount = verdictValues.filter((v) => v === 'GOOD').length;
+  const avgCount = verdictValues.filter((v) => v === 'AVERAGE').length;
+  const poorCount = verdictValues.filter((v) => v === 'POOR').length;
+  const estimatedScore = verdictValues.length > 0
+    ? Math.round((goodCount * 100 + avgCount * 60 + poorCount * 20) / verdictValues.length)
+    : null;
 
   if (loading) {
     return (
@@ -189,23 +220,35 @@ function InterviewSessionPage() {
 
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
           <Box>
-            <Typography variant="h5">{session?.candidateFullName}</Typography>
+            <Typography variant="h5" fontWeight={700}>{session?.candidateFullName}</Typography>
             <Typography variant="body2" color="text.secondary">
               Round: <b>{session?.interviewRoundName}</b>
               {session?.difficultyLevel && (
                 <> · <Chip label={session.difficultyLevel} color={DIFFICULTY_COLORS[session.difficultyLevel]} size="small" sx={{ ml: 0.5 }} /></>
               )}
             </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              Workflow: {getCandidateWorkflowLabel('INTERVIEW_IN_PROGRESS')} · {getCandidateWorkflowHint('INTERVIEW_IN_PROGRESS')}
-            </Typography>
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            {!isCompleted && (
+              <Chip
+                icon={<Timer fontSize="small" />}
+                label={`Elapsed: ${formatElapsed(elapsedSeconds)}`}
+                variant="outlined"
+                color="primary"
+              />
+            )}
+            {estimatedScore !== null && !isCompleted && (
+              <Chip
+                label={`Est. Score: ${estimatedScore}%`}
+                color={estimatedScore >= 70 ? 'success' : estimatedScore >= 45 ? 'warning' : 'error'}
+                variant="outlined"
+              />
+            )}
             {isCompleted && session?.sessionScore != null && (
-              <Chip label={`Score: ${session.sessionScore}`} color="success" variant="outlined" />
+              <Chip label={`Final Score: ${session.sessionScore}%`} color="success" variant="outlined" />
             )}
             <Chip
-              label={session?.status}
+              label={session?.status?.replace('_', ' ')}
               color={session?.status === 'COMPLETED' ? 'success' : 'warning'}
               icon={session?.status === 'COMPLETED' ? <CheckCircle /> : undefined}
             />
@@ -238,119 +281,221 @@ function InterviewSessionPage() {
 
       {saving && <LinearProgress sx={{ mb: 1 }} />}
 
-      {/* Questions grouped by difficulty */}
-      {['EASY', 'MEDIUM', 'HARD'].map((level) =>
-        grouped[level] ? (
-          <Box key={level} sx={{ mb: 3 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-              <Chip label={level} color={DIFFICULTY_COLORS[level]} size="small" />
-              <Typography variant="body2" color="text.secondary">
-                {grouped[level].length} question{grouped[level].length > 1 ? 's' : ''}
-              </Typography>
-            </Box>
+      <Grid container spacing={3} alignItems="flex-start">
+        {/* Left: Interview Questions & Sticky Submit Bar */}
+        <Grid item xs={12} lg={8}>
+          {['EASY', 'MEDIUM', 'HARD'].map((level) =>
+            grouped[level] ? (
+              <Box key={level} sx={{ mb: 3 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                  <Chip label={level} color={DIFFICULTY_COLORS[level]} size="small" />
+                  <Typography variant="body2" color="text.secondary">
+                    {grouped[level].length} question{grouped[level].length > 1 ? 's' : ''}
+                  </Typography>
+                </Box>
 
-            <Stack spacing={1.5}>
-              {grouped[level].map((q, idx) => {
-                const ev = evalState[q.id] || {};
-                const isEvaluated = !!ev.verdict;
-                return (
-                  <Accordion key={q.id} variant="outlined" defaultExpanded={!isCompleted && level === 'EASY'}>
-                    <AccordionSummary expandIcon={<ExpandMore />}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, width: '100%', pr: 1 }}>
-                        <Typography variant="body2" fontWeight={500} sx={{ flex: 1 }}>
-                          {idx + 1}. {q.questionText}
-                        </Typography>
-                        <Box sx={{ display: 'flex', gap: 0.5 }}>
-                          {q.source === 'CUSTOM' && (
-                            <Chip label="Custom" size="small" variant="outlined" />
-                          )}
-                          {q.skill && (
-                            <Chip label={q.skill} size="small" variant="outlined" color="info" />
-                          )}
-                          {isEvaluated && (
-                            <Chip
-                              label={VERDICT_LABELS[ev.verdict]?.label}
-                              color={VERDICT_LABELS[ev.verdict]?.color}
-                              size="small"
-                            />
-                          )}
-                        </Box>
-                      </Box>
-                    </AccordionSummary>
+                <Stack spacing={1.5}>
+                  {grouped[level].map((q, idx) => {
+                    const ev = evalState[q.id] || {};
+                    const isEvaluated = !!ev.verdict;
+                    return (
+                      <Accordion key={q.id} variant="outlined" defaultExpanded={!isCompleted && level === 'EASY'}>
+                        <AccordionSummary expandIcon={<ExpandMore />}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, width: '100%', pr: 1 }}>
+                            <Typography variant="body2" fontWeight={500} sx={{ flex: 1 }}>
+                              {idx + 1}. {q.questionText}
+                            </Typography>
+                            <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
+                              {q.source === 'CUSTOM' && (
+                                <Chip label="Custom" size="small" variant="outlined" />
+                              )}
+                              {q.skill && (
+                                <Chip label={q.skill} size="small" variant="outlined" color="info" />
+                              )}
+                              {isEvaluated && (
+                                <Chip
+                                  label={VERDICT_LABELS[ev.verdict]?.label}
+                                  color={VERDICT_LABELS[ev.verdict]?.color}
+                                  size="small"
+                                />
+                              )}
+                            </Box>
+                          </Box>
+                        </AccordionSummary>
 
-                    <AccordionDetails>
-                      {/* Verdict */}
-                      <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 1 }}>
-                        VERDICT
-                      </Typography>
-                      <Box sx={{ mb: 2 }}>
-                        <VerdictSelector
-                          value={ev.verdict}
-                          onChange={(v) => handleVerdictChange(q.id, v)}
-                          disabled={isCompleted}
-                        />
-                        {!isCompleted && !ev.verdict && (
-                          <Typography variant="caption" color="text.disabled" sx={{ display: 'block', mt: 0.5 }}>
-                            Select a verdict to record this evaluation
+                        <AccordionDetails>
+                          <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 1 }}>
+                            VERDICT
                           </Typography>
-                        )}
-                      </Box>
+                          <Box sx={{ mb: 2 }}>
+                            <VerdictSelector
+                              value={ev.verdict}
+                              onChange={(v) => handleVerdictChange(q.id, v)}
+                              disabled={isCompleted}
+                            />
+                            {!isCompleted && !ev.verdict && (
+                              <Typography variant="caption" color="text.disabled" sx={{ display: 'block', mt: 0.5 }}>
+                                Select a verdict to record this evaluation
+                              </Typography>
+                            )}
+                          </Box>
 
-                      <Divider sx={{ my: 1.5 }} />
+                          <Divider sx={{ my: 1.5 }} />
 
-                      {/* Notes */}
-                      <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 1 }}>
-                        NOTES
-                      </Typography>
-                      <TextField
-                        multiline
-                        rows={2}
-                        fullWidth
-                        size="small"
-                        placeholder="Add your observations about the candidate's answer..."
-                        value={ev.notes || ''}
-                        onChange={(e) =>
-                          setEvalState((prev) => ({
-                            ...prev,
-                            [q.id]: { ...prev[q.id], notes: e.target.value },
-                          }))
-                        }
-                        onBlur={() => handleEvalSave(q.id)}
-                        disabled={isCompleted}
-                      />
-                    </AccordionDetails>
-                  </Accordion>
-                );
-              })}
-            </Stack>
-          </Box>
-        ) : null
-      )}
-
-      {/* Bottom action bar */}
-      {!isCompleted && (
-        <Box sx={{ mt: 3, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
-          <Button
-            variant="outlined"
-            startIcon={<Add />}
-            onClick={() => setCustomDialog(true)}
-          >
-            Add Custom Question
-          </Button>
-
-          {totalCount > 0 && (
-            <Button
-              variant="contained"
-              size="large"
-              color="success"
-              startIcon={<Send />}
-              onClick={() => setConfirmOpen(true)}
-            >
-              Submit Interview
-            </Button>
+                          <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 1 }}>
+                            NOTES
+                          </Typography>
+                          <TextField
+                            multiline
+                            rows={2}
+                            fullWidth
+                            size="small"
+                            placeholder="Add your observations about the candidate's answer..."
+                            value={ev.notes || ''}
+                            onChange={(e) =>
+                              setEvalState((prev) => ({
+                                ...prev,
+                                [q.id]: { ...prev[q.id], notes: e.target.value },
+                              }))
+                            }
+                            onBlur={() => handleEvalSave(q.id)}
+                            disabled={isCompleted}
+                          />
+                        </AccordionDetails>
+                      </Accordion>
+                    );
+                  })}
+                </Stack>
+              </Box>
+            ) : null
           )}
-        </Box>
-      )}
+
+          {/* Sticky Bottom Action Bar */}
+          {!isCompleted && (
+            <Card
+              elevation={4}
+              sx={{
+                position: 'sticky',
+                bottom: 16,
+                mt: 2,
+                zIndex: 20,
+                border: '1px solid #e4e4e7',
+              }}
+            >
+              <CardContent
+                sx={{
+                  py: 1.5,
+                  px: 2.5,
+                  '&:last-child': { pb: 1.5 },
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                }}
+              >
+                <Button
+                  variant="outlined"
+                  startIcon={<Add />}
+                  onClick={() => setCustomDialog(true)}
+                >
+                  Add Custom Question
+                </Button>
+
+                {totalCount > 0 && (
+                  <Button
+                    variant="contained"
+                    size="large"
+                    color="success"
+                    startIcon={<Send />}
+                    onClick={() => setConfirmOpen(true)}
+                  >
+                    Submit Interview ({evaluatedCount}/{totalCount})
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </Grid>
+
+        {/* Right: Sticky Candidate Quick Brief & Live Scorecard */}
+        <Grid item xs={12} lg={4}>
+          <Stack spacing={2} sx={{ position: { lg: 'sticky' }, top: { lg: 80 } }}>
+            <Card variant="outlined">
+              <CardHeader
+                avatar={<PersonOutline color="primary" fontSize="small" />}
+                title="Live Scorecard"
+                titleTypographyProps={{ variant: 'subtitle2', fontWeight: 700 }}
+              />
+              <Divider />
+              <CardContent>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  <Chip label={`Good: ${goodCount}`} color="success" size="small" variant="outlined" />
+                  <Chip label={`Average: ${avgCount}`} color="warning" size="small" variant="outlined" />
+                  <Chip label={`Poor: ${poorCount}`} color="error" size="small" variant="outlined" />
+                </Stack>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                  Evaluated {evaluatedCount} of {totalCount} questions
+                  {estimatedScore !== null ? ` · Current avg: ${estimatedScore}%` : ''}
+                </Typography>
+              </CardContent>
+            </Card>
+
+            {candidateProfile && (
+              <Card variant="outlined">
+                <CardHeader
+                  title="Candidate Quick Brief"
+                  titleTypographyProps={{ variant: 'subtitle2', fontWeight: 700 }}
+                  action={
+                    candidateProfile.jdMatchScore != null && (
+                      <Chip
+                        label={`ATS: ${candidateProfile.jdMatchScore}%`}
+                        size="small"
+                        color={candidateProfile.jdMatchScore >= 70 ? 'success' : candidateProfile.jdMatchScore >= 40 ? 'warning' : 'error'}
+                      />
+                    )
+                  }
+                />
+                <Divider />
+                <CardContent>
+                  <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.75 }}>
+                    PRIMARY SKILLS
+                  </Typography>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 1.5 }}>
+                    {candidateProfile.primarySkills?.length > 0 ? (
+                      candidateProfile.primarySkills.map((sk) => (
+                        <Chip key={sk} label={sk} size="small" color="primary" variant="outlined" />
+                      ))
+                    ) : (
+                      <Typography variant="caption" color="text.secondary">None listed</Typography>
+                    )}
+                  </Box>
+
+                  {candidateProfile.projects?.length > 0 && (
+                    <>
+                      <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.75 }}>
+                        KEY PROJECTS
+                      </Typography>
+                      <Stack spacing={1}>
+                        {candidateProfile.projects.slice(0, 3).map((p, idx) => (
+                          <Box key={p.id || idx} sx={{ p: 1, borderRadius: 1.5, bgcolor: 'grey.50', border: '1px solid #e4e4e7' }}>
+                            <Typography variant="caption" fontWeight={700} sx={{ display: 'block' }}>
+                              {p.projectName}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.35 }}>
+                              {p.description}
+                            </Typography>
+                          </Box>
+                        ))}
+                      </Stack>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+          </Stack>
+        </Grid>
+      </Grid>
 
       {/* Confirm Submit dialog */}
       <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)} maxWidth="xs" fullWidth>

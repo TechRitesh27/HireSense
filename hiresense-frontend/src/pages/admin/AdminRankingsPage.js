@@ -19,7 +19,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Tooltip,
   FormControlLabel,
   Checkbox,
 } from '@mui/material';
@@ -27,6 +26,7 @@ import {
   EmojiEvents,
   CheckCircleOutline,
   CancelOutlined,
+  Visibility,
 } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
@@ -281,9 +281,9 @@ function AdminRankingsPage() {
                   <TableCell width={70}>Rank</TableCell>
                   <TableCell>Candidate</TableCell>
                   <TableCell align="center">Overall Score</TableCell>
-                  <TableCell>Skill-Wise Evidence</TableCell>
+                  <TableCell>Round Scores</TableCell>
                   <TableCell>Status</TableCell>
-                  <TableCell align="right">Decision</TableCell>
+                  <TableCell align="right">Actions</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -307,7 +307,9 @@ function AdminRankingsPage() {
                               variant="body2"
                               fontWeight={600}
                               sx={{ cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}
-                              onClick={() => navigate(`/admin/candidates/${c.candidateId}`)}
+                              onClick={() => navigate(`/admin/candidates/${c.candidateId}`, {
+                                state: { candidateName: c.fullName, hiringDriveId },
+                              })}
                             >
                               {c.fullName}
                             </Typography>
@@ -325,30 +327,18 @@ function AdminRankingsPage() {
                       </TableCell>
                       <TableCell>
                         <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-                          {c.skillEvidence?.length > 0 ? (
-                            c.skillEvidence.map((se) => {
-                              const variant =
-                                se.goodCount >= se.averageCount && se.goodCount > se.poorCount
-                                  ? 'success'
-                                  : se.poorCount > se.goodCount
-                                  ? 'error'
-                                  : 'warning';
-                              return (
-                                <Tooltip
-                                  key={se.skill}
-                                  title={`${se.skill}: ${se.goodCount} Good, ${se.averageCount} Average, ${se.poorCount} Poor`}
-                                >
-                                  <span>
-                                    <StatusBadge
-                                      label={`${se.skill}: ${se.goodCount}G · ${se.averageCount}A · ${se.poorCount}P`}
-                                      variant={variant}
-                                    />
-                                  </span>
-                                </Tooltip>
-                              );
-                            })
+                          {c.roundScores?.length > 0 ? (
+                            c.roundScores.map((rs) => (
+                              <StatusBadge
+                                key={rs.roundId || rs.roundName}
+                                label={`${rs.roundName}: ${Math.round(rs.score ?? 0)}%`}
+                                variant={rs.score >= 70 ? 'success' : rs.score >= 45 ? 'warning' : 'error'}
+                              />
+                            ))
                           ) : (
-                            <Typography variant="caption" color="text.secondary">No skill tags</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {c.roundsCompleted} round(s)
+                            </Typography>
                           )}
                         </Box>
                       </TableCell>
@@ -360,6 +350,16 @@ function AdminRankingsPage() {
                       </TableCell>
                       <TableCell align="right">
                         <Box sx={{ display: 'inline-flex', gap: 0.75 }}>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<Visibility fontSize="small" />}
+                            onClick={() => navigate(`/admin/candidates/${c.candidateId}`, {
+                              state: { candidateName: c.fullName, hiringDriveId },
+                            })}
+                          >
+                            View
+                          </Button>
                           <Button
                             size="small"
                             variant="outlined"

@@ -4,21 +4,19 @@ import {
   TableContainer, TableHead, TableRow, Paper, Chip, Dialog,
   DialogTitle, DialogContent, DialogActions, TextField, Stack,
   CircularProgress, Alert, IconButton, Tooltip,
-  Select, MenuItem, InputLabel, FormControl, OutlinedInput,
-  Avatar, ListItemAvatar, ListItemText, Tabs, Tab, Collapse,
+  Select, MenuItem, InputLabel, FormControl,
+  Tabs, Tab, Collapse,
 } from '@mui/material';
 import {
-  Add, Upload, PersonAddAlt, OpenInNew, Link as LinkIcon, FilterList, Visibility, Edit, DeleteOutline, Refresh, UploadFile, Restore,
+  Add, Upload, Link as LinkIcon, FilterList, Visibility, Refresh, UploadFile, Restore,
 } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { ResumePreviewDialog, DriveNavHeader } from '../../components/ui';
-import { getCandidates, createCandidate, updateCandidate, deleteCandidate, recalculateAtsScores, uploadCandidatesExcel, importCandidatesFromUrl, bulkAtsFilter, reopenCandidate } from '../../api/candidateApi';
+import { DriveNavHeader } from '../../components/ui';
+import { getCandidates, createCandidate, recalculateAtsScores, uploadCandidatesExcel, importCandidatesFromUrl, bulkAtsFilter, reopenCandidate } from '../../api/candidateApi';
 import { uploadPublicResume } from '../../api/publicApi';
-import { assignInterviewers } from '../../api/assignmentApi';
-import { getInterviewers } from '../../api/userApi';
 import { getRounds } from '../../api/roundApi';
 import { getCandidateWorkflowColor, getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 
@@ -34,8 +32,6 @@ function AdminCandidatesPage() {
   // Dialogs
   const [addOpen, setAddOpen] = useState(false);
   const [addMode, setAddMode] = useState('manual'); // 'manual' | 'excel' | 'url'
-  const [assignOpen, setAssignOpen] = useState(false);
-  const [selectedCandidate, setSelectedCandidate] = useState(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [uploadFile, setUploadFile] = useState(null);
@@ -44,14 +40,8 @@ function AdminCandidatesPage() {
   const [importUrl, setImportUrl] = useState('');
   const [importUrlError, setImportUrlError] = useState('');
 
-  // Interviewer list for assign dialog
-  const [interviewers, setInterviewers] = useState([]);
-  const [interviewersLoading, setInterviewersLoading] = useState(false);
-  const [selectedInterviewerIds, setSelectedInterviewerIds] = useState([]);
-
-  // Rounds list for assign dialog
+  // Rounds list for ATS filter
   const [rounds, setRounds] = useState([]);
-  const [selectedRoundId, setSelectedRoundId] = useState('');
 
   // ATS sort / filter / bulk shortlist (default sorted by ATS score High -> Low)
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -64,9 +54,6 @@ function AdminCandidatesPage() {
   const [atsTargetRoundId, setAtsTargetRoundId] = useState('');
   const [atsProcessing, setAtsProcessing] = useState(false);
   const [recalculatingAts, setRecalculatingAts] = useState(false);
-  const [previewCandidate, setPreviewCandidate] = useState(null);
-  const [editingCandidate, setEditingCandidate] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
   const [uploadingResume, setUploadingResume] = useState(false);
   const [uploadedResumeName, setUploadedResumeName] = useState('');
 
@@ -159,35 +146,6 @@ function AdminCandidatesPage() {
     return () => clearInterval(timer);
   }, [hasAnalyzing, fetchCandidates]);
 
-  // Load interviewers when assign dialog opens
-  const openAssignDialog = async (candidate) => {
-    setSelectedCandidate(candidate);
-    setSelectedInterviewerIds([]);
-    setSelectedRoundId('');
-    setAssignOpen(true);
-
-    setInterviewersLoading(true);
-    try {
-      const [ivRes, roundRes] = await Promise.all([
-        interviewers.length === 0 ? getInterviewers() : Promise.resolve({ data: interviewers }),
-        getRounds(hiringDriveId),
-      ]);
-      const allRounds = roundRes.data || [];
-      setInterviewers(ivRes.data);
-      setRounds(allRounds);
-      const interviewerRounds = allRounds.filter((r) => r.requiresInterviewer !== false);
-      if (candidate.currentRoundId && interviewerRounds.some((r) => r.id === candidate.currentRoundId)) {
-        setSelectedRoundId(candidate.currentRoundId);
-      } else if (interviewerRounds.length > 0) {
-        setSelectedRoundId(interviewerRounds[0].id);
-      }
-    } catch {
-      setError('Failed to load interviewers or rounds.');
-    } finally {
-      setInterviewersLoading(false);
-    }
-  };
-
   const handleAddCandidate = async (data) => {
     setSubmitting(true);
     setError('');
@@ -196,15 +154,9 @@ function AdminCandidatesPage() {
         ...data,
         graduationYear: data.graduationYear ? parseInt(data.graduationYear, 10) : null,
       };
-      if (editingCandidate) {
-        await updateCandidate(hiringDriveId, editingCandidate.id, payload);
-        setSuccess('Candidate updated successfully.');
-      } else {
-        await createCandidate(hiringDriveId, payload);
-        setSuccess('Candidate added successfully.');
-      }
+      await createCandidate(hiringDriveId, payload);
+      setSuccess('Candidate added successfully.');
       reset();
-      setEditingCandidate(null);
       setAddOpen(false);
       fetchCandidates();
     } catch (err) {
@@ -212,23 +164,6 @@ function AdminCandidatesPage() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const openEditCandidate = (c) => {
-    setEditingCandidate(c);
-    setUploadedResumeName('');
-    setAddMode('manual');
-    reset({
-      fullName: c.fullName || '',
-      email: c.email || '',
-      phone: c.phone || '',
-      collegeName: c.collegeName || '',
-      degree: c.degree || '',
-      branch: c.branch || '',
-      graduationYear: c.graduationYear || '',
-      resumeUrl: c.resumeUrl || '',
-    });
-    setAddOpen(true);
   };
 
   const handleAdminResumeUpload = async (e) => {
@@ -252,22 +187,6 @@ function AdminCandidatesPage() {
   const [reopenTarget, setReopenTarget] = useState(null);
   const [reopenStatus, setReopenStatus] = useState('IMPORTED');
   const [reopenNotes, setReopenNotes] = useState('');
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setSubmitting(true);
-    setError('');
-    try {
-      await deleteCandidate(hiringDriveId, deleteTarget.id);
-      setSuccess(`Deleted candidate "${deleteTarget.fullName}".`);
-      setDeleteTarget(null);
-      fetchCandidates();
-    } catch (err) {
-      setError(err.response?.data || 'Failed to delete candidate.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const openReopenDialog = (c) => {
     setReopenTarget(c);
@@ -380,29 +299,6 @@ function AdminCandidatesPage() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleAssign = async () => {
-    if (!selectedInterviewerIds.length || !selectedCandidate || !selectedRoundId) return;
-    setSubmitting(true);
-    try {
-      await assignInterviewers(hiringDriveId, selectedCandidate.id, selectedInterviewerIds, selectedRoundId);
-      setSuccess('Interviewer(s) assigned successfully.');
-      setAssignOpen(false);
-      setSelectedInterviewerIds([]);
-      setSelectedRoundId('');
-      fetchCandidates();
-    } catch (err) {
-      setError(err.response?.data || 'Assignment failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const closeAssignDialog = () => {
-    setAssignOpen(false);
-    setSelectedInterviewerIds([]);
-    setSelectedRoundId('');
   };
 
   return (
@@ -634,48 +530,25 @@ function AdminCandidatesPage() {
                       </Typography>
                     </TableCell>
                     <TableCell align="center">
-                      {c.resumeUrl && (
-                        <Tooltip title="Preview Resume">
-                          <IconButton size="small" onClick={() => setPreviewCandidate(c)}>
-                            <Visibility fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                      <Tooltip title="Edit Candidate">
-                        <IconButton size="small" onClick={() => openEditCandidate(c)}>
-                          <Edit fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Delete Candidate">
-                        <IconButton size="small" color="error" onClick={() => setDeleteTarget(c)}>
-                          <DeleteOutline fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      {c.status === 'REJECTED' ? (
-                        <Tooltip title="Reopen Rejected Candidate">
-                          <IconButton size="small" color="warning" onClick={() => openReopenDialog(c)}>
-                            <Restore fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      ) : (
-                        <Tooltip title="Assign Interviewer">
-                          <span>
-                            <IconButton size="small" onClick={() => openAssignDialog(c)}>
-                              <PersonAddAlt fontSize="small" />
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        {c.status === 'REJECTED' && (
+                          <Tooltip title="Reopen Rejected Candidate">
+                            <IconButton size="small" color="warning" onClick={() => openReopenDialog(c)}>
+                              <Restore fontSize="small" />
                             </IconButton>
-                          </span>
-                        </Tooltip>
-                      )}
-                      <Tooltip title="Open candidate workflow details">
-                        <IconButton
+                          </Tooltip>
+                        )}
+                        <Button
                           size="small"
+                          variant="outlined"
+                          startIcon={<Visibility fontSize="small" />}
                           onClick={() => navigate(`/admin/candidates/${c.id}`, {
                             state: { candidateName: c.fullName, hiringDriveId }
                           })}
                         >
-                          <OpenInNew fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
+                          View
+                        </Button>
+                      </Box>
                     </TableCell>
                   </TableRow>
                 ))
@@ -685,16 +558,15 @@ function AdminCandidatesPage() {
         </TableContainer>
       )}
 
-      {/* Unified Add / Edit / Import Candidates Dialog */}
+      {/* Unified Add / Import Candidates Dialog */}
       <Dialog
         open={addOpen}
-        onClose={() => { setAddOpen(false); setEditingCandidate(null); reset({}); setUploadFile(null); setImportUrlError(''); }}
+        onClose={() => { setAddOpen(false); reset({}); setUploadFile(null); setImportUrlError(''); }}
         maxWidth="sm"
         fullWidth
       >
-        <DialogTitle sx={{ pb: 1 }}>{editingCandidate ? 'Edit Candidate' : 'Add Candidates'}</DialogTitle>
-        {!editingCandidate && (
-          <Tabs
+        <DialogTitle sx={{ pb: 1 }}>Add Candidates</DialogTitle>
+        <Tabs
             value={addMode}
             onChange={(_, v) => setAddMode(v)}
             sx={{ px: 3, borderBottom: '1px solid #e4e4e7' }}
@@ -702,8 +574,7 @@ function AdminCandidatesPage() {
             <Tab value="manual" label="Manual Entry" />
             <Tab value="excel" label="Upload Excel" icon={<Upload fontSize="small" />} iconPosition="start" />
             <Tab value="url" label="Import from URL" icon={<LinkIcon fontSize="small" />} iconPosition="start" />
-          </Tabs>
-        )}
+        </Tabs>
 
         <DialogContent>
           {addMode === 'manual' ? (
@@ -792,12 +663,12 @@ function AdminCandidatesPage() {
           )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => { setAddOpen(false); setEditingCandidate(null); reset({}); setUploadFile(null); setImportUrlError(''); }}>
+          <Button onClick={() => { setAddOpen(false); reset({}); setUploadFile(null); setImportUrlError(''); }}>
             Cancel
           </Button>
           {addMode === 'manual' ? (
             <Button variant="contained" onClick={handleSubmit(handleAddCandidate)} disabled={submitting}>
-              {submitting ? <CircularProgress size={18} /> : editingCandidate ? 'Save Changes' : 'Add Candidate'}
+              {submitting ? <CircularProgress size={18} /> : 'Add Candidate'}
             </Button>
           ) : addMode === 'excel' ? (
             <Button variant="contained" onClick={handleUpload} disabled={!uploadFile || submitting}>
@@ -810,106 +681,6 @@ function AdminCandidatesPage() {
           )}
         </DialogActions>
       </Dialog>
-
-      {/* Assign Interviewer Dialog */}
-      <Dialog open={assignOpen} onClose={closeAssignDialog} maxWidth="xs" fullWidth>
-        <DialogTitle>Assign Interviewer</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Candidate: <b>{selectedCandidate?.fullName}</b>
-          </Typography>
-
-          {interviewersLoading ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
-              <CircularProgress size={24} />
-            </Box>
-          ) : (
-            <Stack spacing={2}>
-              {/* Round selector (only rounds requiring an interviewer) */}
-              {rounds.filter((r) => r.requiresInterviewer !== false).length === 0 ? (
-                <Alert severity="warning">
-                  No interviewer-led rounds (Technical / HR / GD) configured for this hiring drive.
-                </Alert>
-              ) : (
-                <FormControl fullWidth size="small">
-                  <InputLabel>Interview Round</InputLabel>
-                  <Select
-                    value={selectedRoundId}
-                    onChange={(e) => setSelectedRoundId(e.target.value)}
-                    input={<OutlinedInput label="Interview Round" />}
-                  >
-                    {rounds
-                      .filter((r) => r.requiresInterviewer !== false)
-                      .map((r) => (
-                        <MenuItem key={r.id} value={r.id}>
-                          #{r.roundOrder} {r.name} ({r.roundType})
-                        </MenuItem>
-                      ))}
-                  </Select>
-                </FormControl>
-              )}
-
-              {/* Interviewer selector */}
-              {interviewers.length === 0 ? (
-                <Alert severity="warning">
-                  No interviewers found in this company. Add interviewers first.
-                </Alert>
-              ) : (
-                <FormControl fullWidth size="small">
-                  <InputLabel>Select Interviewer(s)</InputLabel>
-                  <Select
-                    multiple
-                    value={selectedInterviewerIds}
-                    onChange={(e) => setSelectedInterviewerIds(e.target.value)}
-                    input={<OutlinedInput label="Select Interviewer(s)" />}
-                    renderValue={(selected) => (
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                        {selected.map((id) => {
-                          const iv = interviewers.find((i) => i.id === id);
-                          return <Chip key={id} label={iv?.fullName || id} size="small" />;
-                        })}
-                      </Box>
-                    )}
-                  >
-                    {interviewers.map((iv) => (
-                      <MenuItem key={iv.id} value={iv.id}>
-                        <ListItemAvatar sx={{ minWidth: 36 }}>
-                          <Avatar sx={{ width: 28, height: 28, fontSize: 13, bgcolor: 'secondary.light' }}>
-                            {iv.fullName[0]}
-                          </Avatar>
-                        </ListItemAvatar>
-                        <ListItemText
-                          primary={iv.fullName}
-                          secondary={iv.email}
-                          primaryTypographyProps={{ variant: 'body2' }}
-                          secondaryTypographyProps={{ variant: 'caption' }}
-                        />
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              )}
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={closeAssignDialog}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={handleAssign}
-            disabled={!selectedInterviewerIds.length || !selectedRoundId || submitting}
-          >
-            {submitting ? <CircularProgress size={18} /> : `Assign (${selectedInterviewerIds.length})`}
-          </Button>
-        </DialogActions>
-      </Dialog>
-      {/* Resume Preview Dialog */}
-      <ResumePreviewDialog
-        open={Boolean(previewCandidate)}
-        onClose={() => setPreviewCandidate(null)}
-        resumeUrl={previewCandidate?.resumeUrl}
-        fileName={previewCandidate ? `${previewCandidate.fullName}_Resume` : ''}
-      />
 
       {/* Reopen Rejected Candidate Dialog */}
       <Dialog open={Boolean(reopenTarget)} onClose={() => setReopenTarget(null)} maxWidth="xs" fullWidth>
@@ -951,21 +722,6 @@ function AdminCandidatesPage() {
         </DialogActions>
       </Dialog>
 
-      {/* Delete Candidate Confirmation Dialog */}
-      <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Delete Candidate</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">
-            Are you sure you want to delete <b>{deleteTarget?.fullName}</b> ({deleteTarget?.email})? This will also remove their scores and assignments for this drive.
-          </Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
-          <Button variant="contained" color="error" disabled={submitting} onClick={handleConfirmDelete}>
-            {submitting ? 'Deleting...' : 'Delete'}
-          </Button>
-        </DialogActions>
-      </Dialog>
     </AdminLayout>
   );
 }
