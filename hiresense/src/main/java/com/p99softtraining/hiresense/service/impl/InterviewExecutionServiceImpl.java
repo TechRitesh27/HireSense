@@ -270,12 +270,24 @@ public class InterviewExecutionServiceImpl implements InterviewExecutionService 
                                     candidate.getId(), interviewer.getId(), drive.getId())
                             .orElse(null);
 
+                    InterviewRound round = session != null && session.getInterviewRound() != null
+                            ? session.getInterviewRound()
+                            : assignment.getInterviewRound();
+
                     return AssignedCandidateResponse.builder()
                             .candidateId(candidate.getId())
                             .fullName(candidate.getFullName())
                             .email(candidate.getEmail())
                             .hiringDriveId(drive.getId())
                             .hiringDriveName(drive.getTitle())
+                            .jobDescription(drive.getJobDescription())
+                            .requiredSkills(drive.getRequiredSkills())
+                            .roundName(round != null ? round.getName() : null)
+                            .deliveryMode(round != null && round.getDeliveryMode() != null ? round.getDeliveryMode().name() : null)
+                            .scheduledAt(round != null ? round.getScheduledAt() : null)
+                            .meetingLink(round != null ? round.getMeetingLink() : null)
+                            .venueAddress(round != null ? round.getVenueAddress() : null)
+                            .roundInstructions(round != null ? round.getInstructions() : null)
                             .sessionId(session != null ? session.getId() : null)
                             .sessionStatus(session != null ? session.getStatus() : null)
                             .build();

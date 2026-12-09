@@ -30,8 +30,10 @@ public class AiQuestionGenerator {
             "optional interviewer focus topics, difficulty level, and a count, generate exactly {count} high-quality, " +
             "specific, practical interview questions. Avoid vague textbook prompts like 'explain core concepts of X'; " +
             "instead ask concrete questions about internals, debugging scenarios, edge cases, performance, and design trade-offs. " +
-            "When JD required skills or job description are provided, allocate ~70% of questions to JD-required competencies " +
-            "and ~30% to verifying the candidate's resume skills/projects. Otherwise allocate ~80% to primary skills and ~20% to secondary skills. " +
+            "When Interviewer Requested Focus Topics are provided, focus PRIMARILY on those requested topics first (not the candidate's resume skills); " +
+            "only include project-based questions if requested, or JD/resume skills if needed to reach the requested count. " +
+            "Otherwise, when JD required skills or job description are provided, allocate ~70% of questions to JD-required competencies " +
+            "and ~30% to verifying the candidate's resume skills/projects, or ~80% primary / ~20% secondary skills. " +
             "Difficulty: EASY=clear foundational/conceptual, MEDIUM=applied debugging & problem-solving, HARD=deep internals & system-design. " +
             "Return a JSON array: [{\"questionText\": \"...\", \"skill\": \"...\", \"difficultyLevel\": \"EASY|MEDIUM|HARD\"}]. " +
             "Every element must have a non-blank questionText and a valid difficultyLevel.";
@@ -115,16 +117,20 @@ public class AiQuestionGenerator {
             int count
     ) {
         DifficultyLevel diff = difficulty != null ? difficulty : DifficultyLevel.MEDIUM;
-        Set<String> targetSkills = new LinkedHashSet<>();
+        List<GeneratedQuestion> focusPool = new ArrayList<>();
         if (focusTopics != null && !focusTopics.isBlank()) {
             for (String t : focusTopics.split(",")) {
-                if (!t.isBlank()) targetSkills.add(t.trim());
+                if (!t.isBlank()) {
+                    focusPool.addAll(curatedQuestionsForSkill(t.trim(), diff));
+                }
             }
         }
+
+        Set<String> targetSkills = new LinkedHashSet<>();
         if (requiredSkills != null) requiredSkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
         if (primarySkills != null) primarySkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
         if (secondarySkills != null) secondarySkills.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> targetSkills.add(s.trim()));
-        if (targetSkills.isEmpty()) {
+        if (targetSkills.isEmpty() && focusPool.isEmpty()) {
             targetSkills.addAll(List.of("Core Technical", "Problem Solving", "System Design", "Database"));
         }
 
@@ -148,13 +154,26 @@ public class AiQuestionGenerator {
             skillPool.addAll(curatedQuestionsForSkill(skill, diff));
         }
 
+        Collections.shuffle(focusPool);
         Collections.shuffle(projectPool);
         Collections.shuffle(skillPool);
 
         List<GeneratedQuestion> combined = new ArrayList<>();
+        // Prioritize interviewer-requested focus topics FIRST
+        for (GeneratedQuestion fq : focusPool) {
+            if (combined.size() >= count) break;
+            combined.add(fq);
+        }
         if (includeProjectQuestions && !projectPool.isEmpty()) {
             int projectTarget = Math.min(projectPool.size(), Math.max(1, count / 3));
-            combined.addAll(projectPool.subList(0, projectTarget));
+            if (combined.size() + projectTarget > count && !focusPool.isEmpty()) {
+                // Keep focus topics primary, reserve up to projectTarget slots for projects
+                int keepFocus = Math.max(0, count - projectTarget);
+                combined = new ArrayList<>(combined.subList(0, Math.min(combined.size(), keepFocus)));
+            }
+            for (int i = 0; i < projectTarget && combined.size() < count; i++) {
+                combined.add(projectPool.get(i));
+            }
         }
         for (GeneratedQuestion sq : skillPool) {
             if (combined.size() >= count) break;
@@ -194,8 +213,9 @@ public class AiQuestionGenerator {
                 ? "(not specified)"
                 : jobDescription.strip();
 
-        String topicsLine = (focusTopics != null && !focusTopics.isBlank())
-                ? "\nInterviewer Requested Focus Topics (prioritize these): " + focusTopics.strip()
+        boolean hasFocusTopics = focusTopics != null && !focusTopics.isBlank();
+        String topicsLine = hasFocusTopics
+                ? "PRIMARY FOCUS — Interviewer Requested Topics (generate questions on THESE topics FIRST, not candidate resume skills): " + focusTopics.strip() + "\n"
                 : "";
 
         String projectsSection = "";
@@ -208,14 +228,15 @@ public class AiQuestionGenerator {
 
         return String.format(
                 "Variation Seed: %s%n" +
+                "%s" +
                 "Job Description: %s%n" +
                 "JD Required Skills: %s%n" +
-                "Candidate Primary Skills: %s%n" +
-                "Candidate Secondary Skills: %s%s%s%n" +
+                "Candidate Primary Skills (reference only if focus topics are not set): %s%n" +
+                "Candidate Secondary Skills: %s%s%n" +
                 "Difficulty: %s%n" +
                 "Count: %d",
                 UUID.randomUUID().toString().substring(0, 6),
-                jdText, jdSkills, primary, secondary, topicsLine, projectsSection, difficulty.name(), count
+                topicsLine, jdText, jdSkills, primary, secondary, projectsSection, difficulty.name(), count
         );
     }
 

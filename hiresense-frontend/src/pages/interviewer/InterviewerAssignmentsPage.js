@@ -5,7 +5,7 @@ import {
   Divider, Dialog, DialogTitle, DialogContent, DialogActions,
   FormControlLabel, Checkbox, Grid, Avatar, Tabs, Tab, InputAdornment,
 } from '@mui/material';
-import { PlayArrow, PersonSearch, Search, CheckCircleOutline, Schedule, AssignmentInd } from '@mui/icons-material';
+import { PlayArrow, PersonSearch, Search, CheckCircleOutline, Schedule, AssignmentInd, Description } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
 import { getAssignedCandidates, startSession } from '../../api/sessionApi';
@@ -27,8 +27,9 @@ function InterviewerAssignmentsPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Dialog state for starting a session
+  // Dialog state for starting a session & viewing JD
   const [startDialog, setStartDialog] = useState({ open: false, candidate: null });
+  const [jdDialog, setJdDialog] = useState({ open: false, candidate: null });
   const [startForm, setStartForm] = useState({
     difficultyLevel: 'MEDIUM',
     questionCount: 10,
@@ -215,20 +216,50 @@ function InterviewerAssignmentsPage() {
 
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     <b>Drive:</b> {c.hiringDriveName}
+                    {c.roundName ? ` · Round: ${c.roundName}` : ''}
                   </Typography>
+                  {(c.scheduledAt || c.deliveryMode) && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                      {c.scheduledAt && <><b>Schedule:</b> {String(c.scheduledAt).replace('T', ' ').slice(0, 16)}</>}
+                      {c.scheduledAt && c.deliveryMode ? ' · ' : ''}
+                      {c.deliveryMode && <><b>Mode:</b> {c.deliveryMode}</>}
+                    </Typography>
+                  )}
+                  {c.meetingLink && (
+                    <Typography variant="caption" color="primary" sx={{ display: 'block', mt: 0.25 }} noWrap>
+                      <a href={c.meetingLink} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
+                        Join Meeting Link
+                      </a>
+                    </Typography>
+                  )}
+                  {!c.meetingLink && c.venueAddress && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }} noWrap>
+                      <b>Venue:</b> {c.venueAddress}
+                    </Typography>
+                  )}
                 </CardContent>
 
                 <CardActions sx={{ px: 2, pb: 2, pt: 0, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<PersonSearch />}
-                    onClick={() => navigate(`/interviewer/candidates/${c.candidateId}/profile`, {
-                      state: { candidateName: c.fullName },
-                    })}
-                  >
-                    Resume Profile
-                  </Button>
+                  <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<PersonSearch />}
+                      onClick={() => navigate(`/interviewer/candidates/${c.candidateId}/profile`, {
+                        state: { candidateName: c.fullName },
+                      })}
+                    >
+                      Resume Profile
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<Description />}
+                      onClick={() => setJdDialog({ open: true, candidate: c })}
+                    >
+                      Job Description
+                    </Button>
+                  </Box>
 
                   {c.sessionId && c.sessionStatus === 'PENDING' && (
                     <Button
@@ -335,6 +366,82 @@ function InterviewerAssignmentsPage() {
           >
             {starting ? <CircularProgress size={18} color="inherit" /> : 'Start'}
           </Button>
+        </DialogActions>
+      </Dialog>
+      {/* Job Description & Round Schedule Dialog */}
+      <Dialog
+        open={jdDialog.open}
+        onClose={() => setJdDialog({ open: false, candidate: null })}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          {jdDialog.candidate?.hiringDriveName || 'Hiring Drive'}
+          {jdDialog.candidate?.roundName ? ` — ${jdDialog.candidate.roundName}` : ''}
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            {(jdDialog.candidate?.scheduledAt || jdDialog.candidate?.deliveryMode || jdDialog.candidate?.meetingLink || jdDialog.candidate?.venueAddress) && (
+              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: tokens.muted }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.5 }}>
+                  INTERVIEW SCHEDULE &amp; LOGISTICS
+                </Typography>
+                {jdDialog.candidate?.scheduledAt && (
+                  <Typography variant="body2">
+                    <b>Scheduled:</b> {String(jdDialog.candidate.scheduledAt).replace('T', ' ').slice(0, 16)}
+                  </Typography>
+                )}
+                {jdDialog.candidate?.deliveryMode && (
+                  <Typography variant="body2">
+                    <b>Mode:</b> {jdDialog.candidate.deliveryMode}
+                  </Typography>
+                )}
+                {jdDialog.candidate?.meetingLink && (
+                  <Typography variant="body2">
+                    <b>Meeting Link:</b>{' '}
+                    <a href={jdDialog.candidate.meetingLink} target="_blank" rel="noreferrer">
+                      {jdDialog.candidate.meetingLink}
+                    </a>
+                  </Typography>
+                )}
+                {jdDialog.candidate?.venueAddress && (
+                  <Typography variant="body2">
+                    <b>Venue:</b> {jdDialog.candidate.venueAddress}
+                  </Typography>
+                )}
+                {jdDialog.candidate?.roundInstructions && (
+                  <Typography variant="body2" sx={{ mt: 0.5 }}>
+                    <b>Round Instructions:</b> {jdDialog.candidate.roundInstructions}
+                  </Typography>
+                )}
+              </Box>
+            )}
+
+            {jdDialog.candidate?.requiredSkills && (
+              <Box>
+                <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.75 }}>
+                  REQUIRED SKILLS
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                  {jdDialog.candidate.requiredSkills.split(',').filter((s) => s.trim()).map((skill) => (
+                    <Chip key={skill.trim()} label={skill.trim()} size="small" variant="outlined" color="primary" />
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            <Box>
+              <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.5 }}>
+                JOB DESCRIPTION
+              </Typography>
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>
+                {jdDialog.candidate?.jobDescription || 'No job description provided for this hiring drive.'}
+              </Typography>
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setJdDialog({ open: false, candidate: null })}>Close</Button>
         </DialogActions>
       </Dialog>
     </InterviewerLayout>

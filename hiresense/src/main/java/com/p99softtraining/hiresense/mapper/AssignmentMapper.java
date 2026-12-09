@@ -33,6 +33,7 @@ public class AssignmentMapper {
     public AssignedCandidateResponse toAssignedCandidateResponse(InterviewerAssignment assignment){
         Candidate candidate = assignment.getCandidate();
         HiringDrive hiringDrive = assignment.getHiringDrive();
+        var round = assignment.getInterviewRound();
 
         return AssignedCandidateResponse.builder()
                 .candidateId(candidate.getId())
@@ -40,6 +41,14 @@ public class AssignmentMapper {
                 .email(candidate.getEmail())
                 .hiringDriveId(hiringDrive.getId())
                 .hiringDriveName(hiringDrive.getTitle())
+                .jobDescription(hiringDrive.getJobDescription())
+                .requiredSkills(hiringDrive.getRequiredSkills())
+                .roundName(round != null ? round.getName() : null)
+                .deliveryMode(round != null && round.getDeliveryMode() != null ? round.getDeliveryMode().name() : null)
+                .scheduledAt(round != null ? round.getScheduledAt() : null)
+                .meetingLink(round != null ? round.getMeetingLink() : null)
+                .venueAddress(round != null ? round.getVenueAddress() : null)
+                .roundInstructions(round != null ? round.getInstructions() : null)
                 .sessionId(null)
                 .sessionStatus(null)
                 .build();

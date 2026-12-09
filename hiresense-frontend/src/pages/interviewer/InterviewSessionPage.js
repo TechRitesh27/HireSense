@@ -68,6 +68,7 @@ function InterviewSessionPage() {
   // Candidate Quick Brief sidebar + live interview stopwatch
   const [candidateProfile, setCandidateProfile] = useState(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [groupBy, setGroupBy] = useState('section'); // 'section' | 'difficulty'
 
   const fetchSession = useCallback(async () => {
     try {
@@ -181,11 +182,23 @@ function InterviewSessionPage() {
     }
   };
 
-  const grouped = session?.questions?.reduce((acc, q) => {
-    acc[q.difficultyLevel] = acc[q.difficultyLevel] || [];
-    acc[q.difficultyLevel].push(q);
+  const groupedByDifficulty = session?.questions?.reduce((acc, q) => {
+    const key = q.difficultyLevel || 'MEDIUM';
+    acc[key] = acc[key] || [];
+    acc[key].push(q);
     return acc;
   }, {}) || {};
+
+  const groupedBySection = session?.questions?.reduce((acc, q) => {
+    const key = (q.skill && q.skill.trim()) ? q.skill.trim() : 'General';
+    acc[key] = acc[key] || [];
+    acc[key].push(q);
+    return acc;
+  }, {}) || {};
+
+  const sectionEntries = groupBy === 'section'
+    ? Object.entries(groupedBySection)
+    : ['EASY', 'MEDIUM', 'HARD'].filter((l) => groupedByDifficulty[l]).map((l) => [l, groupedByDifficulty[l]]);
 
   const evaluatedCount = session?.questions?.filter((q) => evalState[q.id]?.verdict || q.verdict).length || 0;
   const totalCount = session?.questions?.length || 0;
@@ -194,7 +207,7 @@ function InterviewSessionPage() {
   const avgCount = verdictValues.filter((v) => v === 'AVERAGE').length;
   const poorCount = verdictValues.filter((v) => v === 'POOR').length;
   const estimatedScore = verdictValues.length > 0
-    ? Math.round((goodCount * 100 + avgCount * 60 + poorCount * 20) / verdictValues.length)
+    ? Math.round(((goodCount * 3 + avgCount * 2 + poorCount * 1) / (verdictValues.length * 3)) * 100)
     : null;
 
   if (loading) {
@@ -284,22 +297,48 @@ function InterviewSessionPage() {
       <Grid container spacing={3} alignItems="flex-start">
         {/* Left: Interview Questions & Sticky Submit Bar */}
         <Grid item xs={12} lg={8}>
-          {['EASY', 'MEDIUM', 'HARD'].map((level) =>
-            grouped[level] ? (
-              <Box key={level} sx={{ mb: 3 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+            <Typography variant="caption" color="text.secondary">
+              Only evaluated questions count toward the final score — unasked questions are skipped without penalty.
+            </Typography>
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={groupBy}
+              onChange={(_, v) => { if (v) setGroupBy(v); }}
+            >
+              <ToggleButton value="section" sx={{ textTransform: 'none', px: 1.5 }}>
+                Section / Topic
+              </ToggleButton>
+              <ToggleButton value="difficulty" sx={{ textTransform: 'none', px: 1.5 }}>
+                Difficulty
+              </ToggleButton>
+            </ToggleButtonGroup>
+          </Box>
+
+          {sectionEntries.map(([sectionName, questionsInSection], sectionIdx) => {
+            const sectionEvaluated = questionsInSection.filter((q) => evalState[q.id]?.verdict || q.verdict).length;
+            return (
+              <Box key={sectionName} sx={{ mb: 3 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-                  <Chip label={level} color={DIFFICULTY_COLORS[level]} size="small" />
+                  <Chip
+                    label={sectionName}
+                    color={groupBy === 'difficulty' ? (DIFFICULTY_COLORS[sectionName] || 'default') : 'primary'}
+                    variant={groupBy === 'section' ? 'outlined' : 'filled'}
+                    size="small"
+                    sx={{ fontWeight: 600 }}
+                  />
                   <Typography variant="body2" color="text.secondary">
-                    {grouped[level].length} question{grouped[level].length > 1 ? 's' : ''}
+                    {questionsInSection.length} question{questionsInSection.length > 1 ? 's' : ''} · {sectionEvaluated} evaluated
                   </Typography>
                 </Box>
 
                 <Stack spacing={1.5}>
-                  {grouped[level].map((q, idx) => {
+                  {questionsInSection.map((q, idx) => {
                     const ev = evalState[q.id] || {};
                     const isEvaluated = !!ev.verdict;
                     return (
-                      <Accordion key={q.id} variant="outlined" defaultExpanded={!isCompleted && level === 'EASY'}>
+                      <Accordion key={q.id} variant="outlined" defaultExpanded={!isCompleted && sectionIdx === 0}>
                         <AccordionSummary expandIcon={<ExpandMore />}>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, width: '100%', pr: 1 }}>
                             <Typography variant="body2" fontWeight={500} sx={{ flex: 1 }}>
@@ -309,7 +348,10 @@ function InterviewSessionPage() {
                               {q.source === 'CUSTOM' && (
                                 <Chip label="Custom" size="small" variant="outlined" />
                               )}
-                              {q.skill && (
+                              {groupBy === 'section' && q.difficultyLevel && (
+                                <Chip label={q.difficultyLevel} size="small" color={DIFFICULTY_COLORS[q.difficultyLevel]} variant="outlined" />
+                              )}
+                              {groupBy === 'difficulty' && q.skill && (
                                 <Chip label={q.skill} size="small" variant="outlined" color="info" />
                               )}
                               {isEvaluated && (
@@ -367,8 +409,8 @@ function InterviewSessionPage() {
                   })}
                 </Stack>
               </Box>
-            ) : null
-          )}
+            );
+          })}
 
           {/* Sticky Bottom Action Bar */}
           {!isCompleted && (

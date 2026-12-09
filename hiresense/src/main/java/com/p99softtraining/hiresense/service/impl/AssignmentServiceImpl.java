@@ -24,6 +24,7 @@ import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
+import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -47,6 +48,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final InterviewRoundRepository roundRepository;
     private final InterviewSessionRepository sessionRepository;
     private final SecurityService securityService;
+    private final EmailQueueService emailQueueService;
     private final AssignmentMapper assignmentMapper;
 
     @Override
@@ -115,6 +117,8 @@ public class AssignmentServiceImpl implements AssignmentService {
                 session.setStatus(SessionStatus.PENDING);
                 sessionRepository.save(session);
             }
+
+            notifyInterviewerAssigned(interviewer, hiringDrive, round, List.of(candidate.getFullName()));
         }
 
         // Promote candidate status & advance currentRound if needed
@@ -195,6 +199,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         int skipped = 0;
         int rrIndex = 0;
 
+        Map<UUID, List<String>> notifiedCandidatesByInterviewer = new java.util.LinkedHashMap<>();
         for (Candidate candidate : targetCandidates) {
             if (!panelMode && candidatesAlreadyAssignedInRound.contains(candidate.getId())) {
                 skipped++;
@@ -220,6 +225,9 @@ public class AssignmentServiceImpl implements AssignmentService {
                 assignmentRepository.save(assignment);
                 assignmentsCreated++;
                 anyCreatedForCandidate = true;
+                notifiedCandidatesByInterviewer
+                        .computeIfAbsent(interviewer.getId(), k -> new ArrayList<>())
+                        .add(candidate.getFullName());
 
                 boolean sessionExists = sessionRepository
                         .findByInterviewerIdAndCandidateIdAndInterviewRoundId(
@@ -251,6 +259,13 @@ public class AssignmentServiceImpl implements AssignmentService {
                 }
             } else {
                 skipped++;
+            }
+        }
+
+        for (User interviewer : interviewers) {
+            List<String> assignedNames = notifiedCandidatesByInterviewer.get(interviewer.getId());
+            if (assignedNames != null && !assignedNames.isEmpty()) {
+                notifyInterviewerAssigned(interviewer, hiringDrive, round, assignedNames);
             }
         }
 
@@ -316,6 +331,37 @@ public class AssignmentServiceImpl implements AssignmentService {
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
+
+    private void notifyInterviewerAssigned(User interviewer, HiringDrive drive, InterviewRound round, List<String> candidateNames) {
+        if (interviewer.getEmail() == null || interviewer.getEmail().isBlank()) return;
+        String scheduleLine = round.getScheduledAt() != null
+                ? "\nSchedule: " + round.getScheduledAt().toString().replace("T", " ")
+                : "";
+        String modeLine = round.getDeliveryMode() != null
+                ? "\nMode: " + round.getDeliveryMode().name()
+                : "";
+        String linkOrVenue = "";
+        if (round.getMeetingLink() != null && !round.getMeetingLink().isBlank()) {
+            linkOrVenue = "\nMeeting Link: " + round.getMeetingLink();
+        } else if (round.getVenueAddress() != null && !round.getVenueAddress().isBlank()) {
+            linkOrVenue = "\nVenue: " + round.getVenueAddress();
+        }
+        String candSummary = candidateNames.size() == 1
+                ? "Candidate: " + candidateNames.get(0)
+                : "Assigned Candidates (" + candidateNames.size() + "): " + String.join(", ", candidateNames);
+
+        emailQueueService.enqueueHiringEmail(
+                null,
+                interviewer.getEmail(),
+                interviewer.getFullName(),
+                "Interview Assigned: " + round.getName() + " — " + drive.getTitle(),
+                "Hi " + interviewer.getFullName() + ",\n\n" +
+                        "You have been assigned to conduct interviews for \"" + drive.getTitle() + "\" (" + round.getName() + ").\n\n" +
+                        candSummary + scheduleLine + modeLine + linkOrVenue +
+                        "\n\nPlease log in to your Interviewer Workbench to review the Job Description, candidate profile, and start the session.\n\n" +
+                        "Best regards,\n" + drive.getCompany().getName() + " Hiring Team"
+        );
+    }
 
     private HiringDrive resolveCompanyHiringDrive(UUID hiringDriveId, UUID companyId) {
         HiringDrive hiringDrive = hiringDriveRepository.findById(hiringDriveId)
