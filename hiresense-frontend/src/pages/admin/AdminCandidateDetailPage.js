@@ -4,8 +4,8 @@ import {
   Chip, Stack, Divider, CircularProgress, Alert, LinearProgress,
   Grid, Tabs, Tab,
 } from '@mui/material';
-import { Restore, Description, Email, Phone, School, WorkOutline } from '@mui/icons-material';
-import { useParams, useLocation } from 'react-router-dom';
+import { Restore, Description, Email, Phone, School, WorkOutline, ArrowBack } from '@mui/icons-material';
+import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { DriveNavHeader, ResumePreviewDialog, BarChartCard } from '../../components/ui';
 import { getCandidateProfile } from '../../api/resumeApi';
@@ -19,6 +19,7 @@ function TabPanel({ children, value, index }) {
 function AdminCandidateDetailPage() {
   const { candidateId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
 
   // Candidate name may be passed via navigation state for breadcrumb
   const candidateName = location.state?.candidateName || 'Candidate';
@@ -101,6 +102,14 @@ function AdminCandidateDetailPage() {
           )}
         </Box>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<ArrowBack fontSize="small" />}
+            onClick={() => (hiringDriveId ? navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`) : navigate(-1))}
+          >
+            Back
+          </Button>
           {history?.resumeUrl && (
             <Button
               variant="outlined"

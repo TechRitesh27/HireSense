@@ -94,7 +94,7 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
             component="button"
             variant="body2"
             underline="hover"
-            onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/candidates`)}
+            onClick={() => navigate(`/admin/hiring-drives/${hiringDriveId}/${activeTab}`)}
           >
             {currentSectionLabel}
           </Link>
@@ -137,10 +137,34 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
               '& .MuiTab-root': { minHeight: 40, py: 0.75, textTransform: 'none', fontWeight: 500 },
             }}
           >
-            <Tab value="candidates" icon={<People fontSize="small" />} iconPosition="start" label="Candidates" />
-            <Tab value="rounds" icon={<MeetingRoom fontSize="small" />} iconPosition="start" label="Interview Rounds" />
-            <Tab value="operations" icon={<Insights fontSize="small" />} iconPosition="start" label="Overview & Workload" />
-            <Tab value="rankings" icon={<EmojiEvents fontSize="small" />} iconPosition="start" label="Rankings & Decisions" />
+            <Tab
+              value="candidates"
+              icon={<People fontSize="small" />}
+              iconPosition="start"
+              label="Candidates"
+              onClick={() => extraCrumb && handleTabChange(null, 'candidates')}
+            />
+            <Tab
+              value="rounds"
+              icon={<MeetingRoom fontSize="small" />}
+              iconPosition="start"
+              label="Interview Rounds"
+              onClick={() => extraCrumb && handleTabChange(null, 'rounds')}
+            />
+            <Tab
+              value="operations"
+              icon={<Insights fontSize="small" />}
+              iconPosition="start"
+              label="Overview & Workload"
+              onClick={() => extraCrumb && handleTabChange(null, 'operations')}
+            />
+            <Tab
+              value="rankings"
+              icon={<EmojiEvents fontSize="small" />}
+              iconPosition="start"
+              label="Rankings & Decisions"
+              onClick={() => extraCrumb && handleTabChange(null, 'rankings')}
+            />
           </Tabs>
           {SECTION_HINTS[activeTab] && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
