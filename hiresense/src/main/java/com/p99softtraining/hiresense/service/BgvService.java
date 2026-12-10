@@ -1,0 +1,217 @@
+package com.p99softtraining.hiresense.service;
+
+import com.p99softtraining.hiresense.entity.BgvCase;
+import com.p99softtraining.hiresense.entity.BgvCheck;
+import com.p99softtraining.hiresense.entity.Candidate;
+import com.p99softtraining.hiresense.entity.Company;
+import com.p99softtraining.hiresense.entity.HiringDrive;
+import com.p99softtraining.hiresense.entity.User;
+import com.p99softtraining.hiresense.enums.BgvCaseStatus;
+import com.p99softtraining.hiresense.enums.BgvCheckStatus;
+import com.p99softtraining.hiresense.enums.BgvCheckType;
+import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
+import com.p99softtraining.hiresense.repository.BgvCaseRepository;
+import com.p99softtraining.hiresense.repository.BgvCheckRepository;
+import com.p99softtraining.hiresense.repository.CandidateRepository;
+import com.p99softtraining.hiresense.repository.HiringDriveRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class BgvService {
+
+    private final BgvCaseRepository bgvCaseRepository;
+    private final BgvCheckRepository bgvCheckRepository;
+    private final HiringDriveRepository hiringDriveRepository;
+    private final CandidateRepository candidateRepository;
+    private final SecurityService securityService;
+    private final EmailQueueService emailQueueService;
+
+    @Transactional
+    public Map<String, Object> initiateBgvForDrive(UUID hiringDriveId, UUID candidateId, boolean sendEmail) {
+        Company company = securityService.getCurrentUserCompany();
+        HiringDrive drive = hiringDriveRepository.findById(hiringDriveId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
+        if (!drive.getCompany().getId().equals(company.getId())) {
+            throw new AccessDeniedException("Access denied");
+        }
+        Candidate candidate = candidateRepository.findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found"));
+        if (!candidate.getHiringDrive().getId().equals(hiringDriveId)) {
+            throw new ResourceNotFoundException("Candidate not found in drive");
+        }
+
+        BgvCase bgvCase = ensureBgvCaseExists(company, drive, candidate);
+        if (sendEmail && candidate.getEmail() != null && !candidate.getEmail().isBlank()) {
+            emailQueueService.enqueueHiringEmail(
+                    candidate.getId(),
+                    candidate.getEmail(),
+                    candidate.getFullName(),
+                    "Background Verification Initiated — " + drive.getTitle(),
+                    "Hi " + candidate.getFullName() + ",\n\n" +
+                            "Your Background Verification (BGV) has been initiated for " + drive.getTitle() + " at " + company.getName() + ".\n" +
+                            "Please log in to your Candidate Portal → Background Verification to upload the required documents.\n\n" +
+                            "Best regards,\n" + company.getName() + " Hiring Team"
+            );
+        }
+        return toMap(bgvCase);
+    }
+
+    @Transactional
+    public BgvCase ensureBgvCaseExists(Company company, HiringDrive drive, Candidate candidate) {
+        return bgvCaseRepository.findByHiringDriveIdAndCandidateId(drive.getId(), candidate.getId())
+                .orElseGet(() -> {
+                    BgvCase c = new BgvCase();
+                    c.setCompany(company);
+                    c.setHiringDrive(drive);
+                    c.setCandidate(candidate);
+                    c.setStatus(BgvCaseStatus.AWAITING_CANDIDATE);
+                    BgvCase saved = bgvCaseRepository.save(c);
+
+                    List<BgvCheck> checks = new ArrayList<>();
+                    checks.add(buildCheck(saved, BgvCheckType.IDENTITY_KYC, "Identity & KYC (Government ID / PAN / Passport)"));
+                    checks.add(buildCheck(saved, BgvCheckType.EDUCATION, "Academic Verification (Degree & Final Marksheets)"));
+                    if ("EXPERIENCED".equalsIgnoreCase(candidate.getExperienceType())) {
+                        checks.add(buildCheck(saved, BgvCheckType.EMPLOYMENT_HISTORY, "Previous Employment (Offer/Relieving Letter & HR Contact)"));
+                    }
+                    checks.add(buildCheck(saved, BgvCheckType.ADDRESS_VERIFICATION, "Current Address Proof"));
+                    bgvCheckRepository.saveAll(checks);
+                    return saved;
+                });
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getAdminBgvCase(UUID hiringDriveId, UUID candidateId) {
+        Company company = securityService.getCurrentUserCompany();
+        HiringDrive drive = hiringDriveRepository.findById(hiringDriveId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
+        if (!drive.getCompany().getId().equals(company.getId())) {
+            throw new AccessDeniedException("Access denied");
+        }
+        return bgvCaseRepository.findByHiringDriveIdAndCandidateId(hiringDriveId, candidateId)
+                .map(this::toMap)
+                .orElse(null);
+    }
+
+    @Transactional
+    public Map<String, Object> reviewCheck(UUID hiringDriveId, UUID checkId, BgvCheckStatus status, String reviewerNotes) {
+        Company company = securityService.getCurrentUserCompany();
+        User reviewer = securityService.getCurrentUser();
+        BgvCheck check = bgvCheckRepository.findById(checkId)
+                .orElseThrow(() -> new ResourceNotFoundException("BGV check not found"));
+        BgvCase bgvCase = check.getBgvCase();
+        if (!bgvCase.getCompany().getId().equals(company.getId())
+                || !bgvCase.getHiringDrive().getId().equals(hiringDriveId)) {
+            throw new AccessDeniedException("Access denied");
+        }
+
+        check.setStatus(status);
+        check.setReviewerNotes(reviewerNotes);
+        check.setVerifiedBy(reviewer.getId());
+        check.setVerifiedAt(LocalDateTime.now());
+        bgvCheckRepository.save(check);
+
+        recomputeCaseStatus(bgvCase);
+        return toMap(bgvCase);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getMyBgvCases() {
+        User user = securityService.getCurrentUser();
+        List<Candidate> myCandidates = candidateRepository.findByEmailIgnoreCaseOrderByCreatedAtDesc(user.getEmail());
+        if (myCandidates.isEmpty()) return List.of();
+        List<UUID> ids = myCandidates.stream().map(Candidate::getId).toList();
+        return bgvCaseRepository.findByCandidateIdInOrderByCreatedAtDesc(ids).stream()
+                .map(this::toMap)
+                .toList();
+    }
+
+    @Transactional
+    public Map<String, Object> submitCandidateCheck(UUID checkId, String evidenceUrl, String candidateNotes) {
+        User user = securityService.getCurrentUser();
+        BgvCheck check = bgvCheckRepository.findById(checkId)
+                .orElseThrow(() -> new ResourceNotFoundException("BGV check not found"));
+        BgvCase bgvCase = check.getBgvCase();
+        if (!bgvCase.getCandidate().getEmail().equalsIgnoreCase(user.getEmail())) {
+            throw new AccessDeniedException("Access denied");
+        }
+
+        check.setEvidenceUrl(evidenceUrl);
+        check.setCandidateNotes(candidateNotes);
+        check.setStatus(BgvCheckStatus.SUBMITTED);
+        bgvCheckRepository.save(check);
+
+        recomputeCaseStatus(bgvCase);
+        return toMap(bgvCase);
+    }
+
+    private void recomputeCaseStatus(BgvCase bgvCase) {
+        List<BgvCheck> checks = bgvCheckRepository.findByBgvCaseIdOrderByCreatedAtAsc(bgvCase.getId());
+        boolean allVerified = !checks.isEmpty() && checks.stream().allMatch(c -> c.getStatus() == BgvCheckStatus.VERIFIED);
+        boolean anyFailed = checks.stream().anyMatch(c -> c.getStatus() == BgvCheckStatus.FAILED);
+        boolean anyDiscrepancy = checks.stream().anyMatch(c -> c.getStatus() == BgvCheckStatus.DISCREPANCY);
+        boolean anySubmittedOrReview = checks.stream().anyMatch(c ->
+                c.getStatus() == BgvCheckStatus.SUBMITTED || c.getStatus() == BgvCheckStatus.IN_REVIEW || c.getStatus() == BgvCheckStatus.VERIFIED);
+
+        if (allVerified) {
+            bgvCase.setStatus(BgvCaseStatus.VERIFIED);
+            bgvCase.setCompletedAt(LocalDateTime.now());
+        } else if (anyFailed) {
+            bgvCase.setStatus(BgvCaseStatus.FAILED);
+        } else if (anyDiscrepancy) {
+            bgvCase.setStatus(BgvCaseStatus.DISCREPANCY_FOUND);
+        } else if (anySubmittedOrReview) {
+            bgvCase.setStatus(BgvCaseStatus.IN_REVIEW);
+        } else {
+            bgvCase.setStatus(BgvCaseStatus.AWAITING_CANDIDATE);
+        }
+        bgvCaseRepository.save(bgvCase);
+    }
+
+    private BgvCheck buildCheck(BgvCase bgvCase, BgvCheckType type, String label) {
+        BgvCheck check = new BgvCheck();
+        check.setBgvCase(bgvCase);
+        check.setCheckType(type);
+        check.setLabel(label);
+        check.setStatus(BgvCheckStatus.PENDING);
+        return check;
+    }
+
+    private Map<String, Object> toMap(BgvCase c) {
+        List<BgvCheck> checks = bgvCheckRepository.findByBgvCaseIdOrderByCreatedAtAsc(c.getId());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", c.getId());
+        m.put("hiringDriveId", c.getHiringDrive().getId());
+        m.put("hiringDriveTitle", c.getHiringDrive().getTitle());
+        m.put("companyName", c.getCompany().getName());
+        m.put("candidateId", c.getCandidate().getId());
+        m.put("candidateName", c.getCandidate().getFullName());
+        m.put("status", c.getStatus().name());
+        m.put("overallNotes", c.getOverallNotes());
+        m.put("completedAt", c.getCompletedAt());
+        m.put("createdAt", c.getCreatedAt());
+        m.put("checks", checks.stream().map(ch -> {
+            Map<String, Object> cm = new LinkedHashMap<>();
+            cm.put("id", ch.getId());
+            cm.put("checkType", ch.getCheckType().name());
+            cm.put("label", ch.getLabel());
+            cm.put("status", ch.getStatus().name());
+            cm.put("evidenceUrl", ch.getEvidenceUrl());
+            cm.put("candidateNotes", ch.getCandidateNotes());
+            cm.put("reviewerNotes", ch.getReviewerNotes());
+            cm.put("verifiedAt", ch.getVerifiedAt());
+            return cm;
+        }).toList());
+        return m;
+    }
+}

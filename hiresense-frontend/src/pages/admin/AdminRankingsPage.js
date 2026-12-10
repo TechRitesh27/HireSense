@@ -347,9 +347,14 @@ function AdminRankingsPage() {
                           label={getCandidateWorkflowLabel(c.status)}
                           variant={STATUS_BADGE_VARIANT[c.status] || 'neutral'}
                         />
+                        {c.decisionNotes && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.4, maxWidth: 200 }} noWrap>
+                            {c.decisionNotes}
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell align="right">
-                        <Box sx={{ display: 'inline-flex', gap: 0.75 }}>
+                        <Box sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'center' }}>
                           <Button
                             size="small"
                             variant="outlined"
@@ -360,23 +365,51 @@ function AdminRankingsPage() {
                           >
                             View
                           </Button>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            startIcon={<CheckCircleOutline fontSize="small" />}
-                            onClick={() => openDecisionDialog(c, 'SELECTED')}
-                          >
-                            Select
-                          </Button>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color="error"
-                            startIcon={<CancelOutlined fontSize="small" />}
-                            onClick={() => openDecisionDialog(c, 'REJECTED')}
-                          >
-                            Reject
-                          </Button>
+                          {c.status === 'SELECTED' ? (
+                            <>
+                              <Button
+                                size="small"
+                                variant="contained"
+                                color="success"
+                                startIcon={<CheckCircleOutline fontSize="small" />}
+                                onClick={() => navigate(`/admin/candidates/${c.candidateId}`, {
+                                  state: { candidateName: c.fullName, hiringDriveId, initialTab: 3 },
+                                })}
+                              >
+                                Selected · Offer &amp; BGV
+                              </Button>
+                            </>
+                          ) : c.status === 'REJECTED' ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="error"
+                              disabled
+                              startIcon={<CancelOutlined fontSize="small" />}
+                            >
+                              Rejected
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<CheckCircleOutline fontSize="small" />}
+                                onClick={() => openDecisionDialog(c, 'SELECTED')}
+                              >
+                                Select
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                startIcon={<CancelOutlined fontSize="small" />}
+                                onClick={() => openDecisionDialog(c, 'REJECTED')}
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          )}
                         </Box>
                       </TableCell>
                     </TableRow>

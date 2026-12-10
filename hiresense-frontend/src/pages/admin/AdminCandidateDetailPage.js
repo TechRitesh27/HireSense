@@ -7,6 +7,7 @@ import {
 import { Restore, Description, Email, Phone, School, WorkOutline, ArrowBack } from '@mui/icons-material';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import AdminOffersAndBgvTab from '../../components/admin/AdminOffersAndBgvTab';
 import { DriveNavHeader, ResumePreviewDialog, BarChartCard } from '../../components/ui';
 import { getCandidateProfile } from '../../api/resumeApi';
 import { getCandidateHistory, reopenCandidate } from '../../api/candidateApi';
@@ -25,7 +26,7 @@ function AdminCandidateDetailPage() {
   const candidateName = location.state?.candidateName || 'Candidate';
   const hiringDriveId = location.state?.hiringDriveId;
 
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(location.state?.initialTab ?? 0);
   const [profile, setProfile] = useState(null);
   const [history, setHistory] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -144,6 +145,7 @@ function AdminCandidateDetailPage() {
         <Tab label="Resume Profile & ATS" />
         <Tab label="Round History" />
         <Tab label="Session Questions" />
+        <Tab label="Offers & BGV" />
       </Tabs>
 
       {/* ── Tab 0: Personal Details + Work Experience + Skill Bar Chart + Resume Profile & ATS ── */}
@@ -489,6 +491,15 @@ function AdminCandidateDetailPage() {
           The interviewer selects the difficulty level and number of questions at the moment the session begins,
           and the questions appear inside the active interview session view.
         </Typography>
+      </TabPanel>
+
+      {/* ── Tab 3: Offers, Documents & BGV ── */}
+      <TabPanel value={tab} index={3}>
+        <AdminOffersAndBgvTab
+          hiringDriveId={hiringDriveId}
+          candidateId={candidateId}
+          candidateName={displayName}
+        />
       </TabPanel>
       <ResumePreviewDialog
         open={resumeOpen}

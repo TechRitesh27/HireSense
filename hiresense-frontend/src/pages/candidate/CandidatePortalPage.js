@@ -18,6 +18,7 @@ import {
 import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
+import CandidateOffersAndBgvSection from '../../components/candidate/CandidateOffersAndBgvSection';
 import { ToastBridge } from '../../context/ToastContext';
 import { PageHeader, StatusBadge, EmptyState, EducationExperienceSection, ResumePreviewDialog } from '../../components/ui';
 import {
@@ -205,6 +206,7 @@ function CandidatePortalPage() {
         <Tab value="applications" label={`My Applications (${applications.length})`} />
         <Tab value="profile" icon={<PersonOutline fontSize="small" />} iconPosition="start" label="My Profile & Resume" />
         <Tab value="drives" label={`Open Drives (${openDrives.length})`} />
+        <Tab value="offers" label="Offers & BGV" />
       </Tabs>
 
       {loading ? (
@@ -434,7 +436,7 @@ function CandidatePortalPage() {
             </Box>
           </CardContent>
         </Card>
-      ) : (
+      ) : tab === 'drives' ? (
         <Grid container spacing={2}>
           {openDrives.map((d) => {
             const isApplied = Boolean(d.alreadyApplied) || applications.some((a) => a.hiringDriveId === d.hiringDriveId);
@@ -484,6 +486,8 @@ function CandidatePortalPage() {
             );
           })}
         </Grid>
+      ) : (
+        <CandidateOffersAndBgvSection />
       )}
 
       <ResumePreviewDialog

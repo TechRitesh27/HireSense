@@ -6,3 +6,4 @@ export { DonutChartCard, BarChartCard } from './MiniCharts';
 export { default as EducationExperienceSection } from './EducationExperienceSection';
 export { default as ResumePreviewDialog } from './ResumePreviewDialog';
 export { default as DriveNavHeader } from './DriveNavHeader';
+export { default as SignaturePad } from './SignaturePad';
