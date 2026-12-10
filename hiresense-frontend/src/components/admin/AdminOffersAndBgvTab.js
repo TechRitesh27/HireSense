@@ -7,7 +7,9 @@ import {
 import {
   Add, AutoAwesome, CheckCircle, Download, Draw, VerifiedUser, WarningAmber,
 } from '@mui/icons-material';
-import { SignaturePad } from '../ui';
+import { SignaturePad, ConfirmActionDialog } from '../ui';
+import { useAuth } from '../../context/AuthContext';
+import { getAuthorizedSignatories } from '../../api/rbacApi';
 import {
   getDocumentTemplates,
   getAdminCandidateDocuments,
@@ -46,7 +48,11 @@ const BGV_STATUS_COLOR = {
 const DOC_STEPS = ['Template & Terms', 'AI Draft & Review', 'Company Sign & Send'];
 
 function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
+  const { user, hasPermission } = useAuth();
+  const canSign = hasPermission('DOCUMENTS_SIGN');
   const [templates, setTemplates] = useState([]);
+  const [signatories, setSignatories] = useState([]);
+  const [designatedSignerId, setDesignatedSignerId] = useState('');
   const [documents, setDocuments] = useState([]);
   const [bgvCase, setBgvCase] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -75,23 +81,24 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
 
   // Company signature state
   const [signTargetDoc, setSignTargetDoc] = useState(null);
-  const [signerName, setSignerName] = useState('');
-  const [signerTitle, setSignerTitle] = useState('HR / Talent Lead');
   const [signatureData, setSignatureData] = useState('');
 
   // BGV review state
   const [bgvBusy, setBgvBusy] = useState(false);
   const [reviewDialog, setReviewDialog] = useState({ open: false, check: null, status: 'VERIFIED', notes: '' });
+  const [confirmBgvWarnOpen, setConfirmBgvWarnOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     if (!hiringDriveId || !candidateId) return;
     setLoading(true);
     try {
-      const [tplRes, docsRes, bgvRes] = await Promise.all([
+      const [tplRes, docsRes, bgvRes, sigRes] = await Promise.all([
         getDocumentTemplates().catch(() => ({ data: [] })),
         getAdminCandidateDocuments(hiringDriveId, candidateId).catch(() => ({ data: [] })),
         getAdminBgvCase(hiringDriveId, candidateId).catch(() => ({ data: null })),
+        getAuthorizedSignatories().catch(() => ({ data: [] })),
       ]);
+      setSignatories(sigRes.data || []);
       setTemplates(tplRes.data || []);
       setDocuments(docsRes.data || []);
       setBgvCase(bgvRes.data || null);
@@ -155,6 +162,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
         title: docTitle,
         bodyText,
         terms,
+        designatedSignerId: designatedSignerId || null,
       });
       setSuccess('Document saved as draft.');
       setBuilderOpen(false);
@@ -182,12 +190,11 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
           title: docTitle,
           bodyText,
           terms,
+          designatedSignerId: designatedSignerId || null,
         });
         targetId = created.data.id;
       }
       await companySignAndSendDocument(hiringDriveId, targetId, {
-        signerName,
-        signerTitle,
         signatureData,
       });
       setSuccess(`Signed and sent "${docTitle}" to ${candidateName}.`);
@@ -318,6 +325,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
                         size="small"
                         variant="contained"
                         startIcon={<Draw fontSize="small" />}
+                        disabled={!canSign || (doc.designatedSignerId && doc.designatedSignerId !== user?.id)}
                         onClick={() => {
                           setSignTargetDoc(doc);
                           setDocTitle(doc.title);
@@ -326,7 +334,11 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
                           setBuilderOpen(true);
                         }}
                       >
-                        Sign &amp; Send
+                        {doc.designatedSignerId && doc.designatedSignerId !== user?.id
+                          ? `Awaiting ${doc.designatedSignerName}`
+                          : canSign
+                          ? 'Sign & Send'
+                          : 'Sign (No Permission)'}
                       </Button>
                     )}
                     <Button
@@ -557,6 +569,22 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
                 </Grid>
               </Grid>
               <TextField
+                select
+                label="Designate Specific Signatory (Optional — for Drafts)"
+                size="small"
+                fullWidth
+                value={designatedSignerId}
+                onChange={(e) => setDesignatedSignerId(e.target.value)}
+                helperText="Only this authorized member (e.g. CEO / HR Head) will be allowed to sign"
+              >
+                <MenuItem value="">Any Authorized Signatory</MenuItem>
+                {signatories.map((s) => (
+                  <MenuItem key={s.id} value={s.id}>
+                    {s.fullName} ({s.jobTitle || s.customRoleName || s.baseRole})
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
                 label="Custom Clauses / Instructions for AI (Optional)"
                 size="small"
                 fullWidth
@@ -591,31 +619,19 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
 
           {activeStep === 2 && (
             <Stack spacing={2}>
-              <Alert severity="info">
-                Signing locks the document body with a SHA-256 hash and emails <b>{candidateName}</b> to review and countersign.
-              </Alert>
-              <Grid container spacing={2}>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label="Company Signatory Name"
-                    size="small"
-                    fullWidth
-                    value={signerName}
-                    onChange={(e) => setSignerName(e.target.value)}
-                    placeholder="Leave blank to use your account name"
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label="Signatory Designation"
-                    size="small"
-                    fullWidth
-                    value={signerTitle}
-                    onChange={(e) => setSignerTitle(e.target.value)}
-                  />
-                </Grid>
-              </Grid>
-              <SignaturePad value={signatureData} onChange={setSignatureData} defaultTypedName={signerName} />
+              {!canSign ? (
+                <Alert severity="warning">
+                  Your role does not have <b>DOCUMENTS_SIGN</b> permission. You can save this document as a Draft for an authorized signatory (e.g. CEO or HR Head) to sign.
+                </Alert>
+              ) : (
+                <>
+                  <Alert severity="info">
+                    Signing as verified identity: <b>{user?.fullName}</b> ({user?.jobTitle || user?.customRoleName || 'Authorized Signatory'} · {user?.email}).
+                    Signing locks the document with a SHA-256 hash and emails <b>{candidateName}</b>.
+                  </Alert>
+                  <SignaturePad value={signatureData} onChange={setSignatureData} defaultTypedName={user?.fullName || ''} />
+                </>
+              )}
             </Stack>
           )}
         </DialogContent>
@@ -699,11 +715,36 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
           <Button onClick={() => setReviewDialog({ open: false, check: null, status: 'VERIFIED', notes: '' })}>
             Cancel
           </Button>
-          <Button variant="contained" disabled={bgvBusy} onClick={handleSubmitBgvReview}>
+          <Button
+            variant="contained"
+            disabled={bgvBusy}
+            onClick={() => {
+              if (reviewDialog.status === 'FAILED' || reviewDialog.status === 'DISCREPANCY') {
+                setConfirmBgvWarnOpen(true);
+              } else {
+                handleSubmitBgvReview();
+              }
+            }}
+          >
             Save Review
           </Button>
         </DialogActions>
       </Dialog>
+
+      <ConfirmActionDialog
+        open={confirmBgvWarnOpen}
+        title="Confirm Adverse BGV Finding"
+        severity="error"
+        confirmColor="error"
+        confirmLabel={`Mark ${reviewDialog.status}`}
+        loading={bgvBusy}
+        message={`Marking "${reviewDialog.check?.label}" as ${reviewDialog.status} will flag ${candidateName}'s BGV case. Please confirm this verification outcome.`}
+        onConfirm={() => {
+          setConfirmBgvWarnOpen(false);
+          handleSubmitBgvReview();
+        }}
+        onClose={() => setConfirmBgvWarnOpen(false)}
+      />
     </Stack>
   );
 }

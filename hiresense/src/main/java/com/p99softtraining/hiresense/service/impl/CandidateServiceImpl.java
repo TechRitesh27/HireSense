@@ -6,6 +6,7 @@ import com.p99softtraining.hiresense.dto.response.CandidateResponse;
 import com.p99softtraining.hiresense.dto.response.ExcelUploadResponse;
 import com.p99softtraining.hiresense.dto.response.RowErrorResponse;
 import com.p99softtraining.hiresense.entity.Candidate;
+import com.p99softtraining.hiresense.entity.CandidateAccountProfile;
 import com.p99softtraining.hiresense.entity.CandidateProfile;
 import com.p99softtraining.hiresense.entity.Company;
 import com.p99softtraining.hiresense.entity.EvaluationResult;
@@ -22,6 +23,7 @@ import com.p99softtraining.hiresense.mapper.CandidateMapper;
 import com.p99softtraining.hiresense.parser.CandidateFileParser;
 import com.p99softtraining.hiresense.parser.ParsedCandidateData;
 import com.p99softtraining.hiresense.parser.ParsedRow;
+import com.p99softtraining.hiresense.repository.CandidateAccountProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateProfileRepository;
 import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.EvaluationResultRepository;
@@ -29,6 +31,7 @@ import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.repository.InterviewRoundRepository;
 import com.p99softtraining.hiresense.repository.InterviewSessionRepository;
 import com.p99softtraining.hiresense.repository.SessionQuestionEvalRepository;
+import com.p99softtraining.hiresense.repository.UserRepository;
 import com.p99softtraining.hiresense.service.CandidateService;
 import com.p99softtraining.hiresense.service.EmailQueueService;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
@@ -59,6 +62,8 @@ public class CandidateServiceImpl implements CandidateService {
     private final EvaluationResultRepository evaluationResultRepository;
     private final InterviewSessionRepository sessionRepository;
     private final SessionQuestionEvalRepository sessionQuestionEvalRepository;
+    private final UserRepository userRepository;
+    private final CandidateAccountProfileRepository accountProfileRepository;
     private final SecurityService securityService;
     private final EmailQueueService emailQueueService;
     private final ResumeIntelligenceService resumeIntelligenceService;
@@ -504,7 +509,51 @@ public class CandidateServiceImpl implements CandidateService {
         resp.put("decisionNotes", candidate.getDecisionNotes());
         resp.put("rounds", roundHistory);
         resp.put("skillBreakdown", skillBreakdown);
+        resp.put("crossDriveShowcase", buildCrossDriveShowcaseIfOptedIn(candidate.getEmail()));
         return resp;
+    }
+
+    private Map<String, Object> buildCrossDriveShowcaseIfOptedIn(String email) {
+        if (email == null || email.isBlank()) return null;
+        boolean optedIn = userRepository.findByEmail(email.trim())
+                .flatMap(u -> accountProfileRepository.findByUserId(u.getId()))
+                .map(CandidateAccountProfile::isShareTrackRecord)
+                .orElse(false);
+        if (!optedIn) return null;
+
+        List<Candidate> apps = candidateRepository.findByEmailIgnoreCaseOrderByCreatedAtDesc(email.trim());
+        List<Map<String, Object>> highlights = new ArrayList<>();
+        double totalScoreSum = 0.0;
+        double bestScore = 0.0;
+        int scoredCount = 0;
+
+        for (Candidate app : apps) {
+            List<EvaluationResult> evals = evaluationResultRepository
+                    .findAllByCandidateIdAndHiringDriveId(app.getId(), app.getHiringDrive().getId());
+            for (EvaluationResult er : evals) {
+                if (er.getTotalScore() == null) continue;
+                double s = er.getTotalScore();
+                totalScoreSum += s;
+                bestScore = Math.max(bestScore, s);
+                scoredCount++;
+                if (highlights.size() < 8) {
+                    Map<String, Object> h = new LinkedHashMap<>();
+                    h.put("driveTitle", app.getHiringDrive().getTitle());
+                    h.put("roundName", er.getInterviewRound() != null ? er.getInterviewRound().getName() : "Round");
+                    h.put("roundType", er.getInterviewRound() != null ? er.getInterviewRound().getRoundType().name() : "");
+                    h.put("score", Math.round(s * 10.0) / 10.0);
+                    highlights.add(h);
+                }
+            }
+        }
+
+        Map<String, Object> showcase = new LinkedHashMap<>();
+        showcase.put("drivesParticipated", apps.size());
+        showcase.put("roundsEvaluated", scoredCount);
+        showcase.put("averageScore", scoredCount > 0 ? Math.round((totalScoreSum / scoredCount) * 10.0) / 10.0 : 0.0);
+        showcase.put("bestScore", Math.round(bestScore * 10.0) / 10.0);
+        showcase.put("highlights", highlights);
+        return showcase;
     }
 
     @Override

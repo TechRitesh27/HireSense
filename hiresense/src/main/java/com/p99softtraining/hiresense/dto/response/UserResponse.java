@@ -5,6 +5,7 @@ import com.p99softtraining.hiresense.enums.Role;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -22,6 +23,14 @@ public class UserResponse {
     private UUID companyId;
 
     private String companyName;
+
+    private UUID customRoleId;
+
+    private String customRoleName;
+
+    private String jobTitle;
+
+    private List<String> permissions;
 
     private boolean emailVerified;
 

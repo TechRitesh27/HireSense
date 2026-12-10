@@ -4,12 +4,14 @@ import {
   CircularProgress, Divider, FormControlLabel, Grid, MenuItem, Stack,
   Switch, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
-import { Add, Save, Send, Visibility } from '@mui/icons-material';
+import { Add, ArrowBack, DeleteOutline, Description, Edit, Save, Send, Visibility } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
 import CanvaDocumentEditor, { buildDefaultCanvasFromBody, extractDynamicFieldsFromCanvas } from '../../components/admin/CanvaDocumentEditor';
-import { SignaturePad } from '../../components/ui';
+import { SignaturePad, ConfirmActionDialog } from '../../components/ui';
+import { useAuth } from '../../context/AuthContext';
 import { getHiringDrives } from '../../api/hiringDriveApi';
 import { getCandidates } from '../../api/candidateApi';
+import { getAuthorizedSignatories } from '../../api/rbacApi';
 import {
   getDocumentTemplates,
   createDocumentTemplate,
@@ -37,14 +39,19 @@ function extractBodyTextFromCanvas(layout) {
 }
 
 function AdminDocumentsPage() {
+  const { user, hasPermission } = useAuth();
+  const canSign = hasPermission('DOCUMENTS_SIGN');
   const [tab, setTab] = useState('templates'); // 'templates' | 'bulk'
   const [templates, setTemplates] = useState([]);
+  const [signatories, setSignatories] = useState([]);
+  const [designatedSignerId, setDesignatedSignerId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   // Template + Canva Canvas state
+  const [editorOpen, setEditorOpen] = useState(false);
   const [selectedTpl, setSelectedTpl] = useState(null);
   const [tplName, setTplName] = useState('');
   const [tplType, setTplType] = useState('OFFER_LETTER');
@@ -71,10 +78,9 @@ function AdminDocumentsPage() {
   const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
   const [bulkTitle, setBulkTitle] = useState('');
   const [signAndSend, setSignAndSend] = useState(true);
-  const [signerName, setSignerName] = useState('');
-  const [signerTitle, setSignerTitle] = useState('HR / Talent Lead');
   const [signatureData, setSignatureData] = useState('');
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [confirmBulkOpen, setConfirmBulkOpen] = useState(false);
 
   const loadTemplateIntoBuilder = useCallback((tpl) => {
     setSelectedTpl(tpl);
@@ -100,10 +106,12 @@ function AdminDocumentsPage() {
   const fetchInitial = useCallback(async () => {
     setLoading(true);
     try {
-      const [tplRes, driveRes] = await Promise.all([
+      const [tplRes, driveRes, sigRes] = await Promise.all([
         getDocumentTemplates(),
         getHiringDrives().catch(() => ({ data: [] })),
+        getAuthorizedSignatories().catch(() => ({ data: [] })),
       ]);
+      setSignatories(sigRes.data || []);
       const tpls = tplRes.data || [];
       setTemplates(tpls);
       if (tpls.length > 0 && !selectedTpl) {
@@ -229,10 +237,9 @@ function AdminDocumentsPage() {
         bodyText: extractedBody || 'Document',
         layoutJson: JSON.stringify(canvasLayout),
         terms,
-        signAndSend,
-        signerName,
-        signerTitle,
-        signatureData: signAndSend ? signatureData : null,
+        designatedSignerId: designatedSignerId || null,
+        signAndSend: canSign && signAndSend,
+        signatureData: canSign && signAndSend ? signatureData : null,
       });
       setSuccess(
         `Created ${res.data?.createdCount ?? 0} document(s)` +
@@ -242,6 +249,7 @@ function AdminDocumentsPage() {
       setError(err.response?.data?.message || err.response?.data || 'Bulk generation failed.');
     } finally {
       setBulkSubmitting(false);
+      setConfirmBulkOpen(false);
     }
   };
 
@@ -260,18 +268,165 @@ function AdminDocumentsPage() {
       {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-        <Tab value="templates" label="Canvas Template Editor" />
+        <Tab value="templates" label="Templates & Studio" />
         <Tab value="bulk" label="Bulk Issue Offers & Letters" />
       </Tabs>
 
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
+      ) : tab === 'templates' && !editorOpen ? (
+        <Stack spacing={3}>
+          {/* Predefined System Templates */}
+          <Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
+              <Box>
+                <Typography variant="subtitle1" fontWeight={700}>Predefined Templates</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Ready-to-use templates. Customize any template in the visual canvas editor or use directly for bulk issuance.
+                </Typography>
+              </Box>
+              <Button
+                variant="contained"
+                size="small"
+                startIcon={<Add />}
+                onClick={() => {
+                  loadTemplateIntoBuilder({
+                    id: null,
+                    name: 'Custom Letter',
+                    docType: 'OFFER_LETTER',
+                    description: '',
+                    bodyText: 'Dear {{candidateName}},\n\nWrite your letter content here.',
+                    system: false,
+                  });
+                  setEditorOpen(true);
+                }}
+              >
+                Create Blank Template
+              </Button>
+            </Box>
+            <Grid container spacing={2}>
+              {templates.filter((t) => t.system).map((t) => (
+                <Grid item xs={12} sm={6} md={3} key={t.id}>
+                  <Card variant="outlined" sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                    <CardContent sx={{ flex: 1 }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                        <Description fontSize="small" color="primary" />
+                        <Chip label={t.docType.replace(/_/g, ' ')} size="small" variant="outlined" />
+                      </Box>
+                      <Typography variant="subtitle2" fontWeight={700} gutterBottom>{t.name}</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        {t.description || 'Standard hiring document template.'}
+                      </Typography>
+                    </CardContent>
+                    <Divider />
+                    <Box sx={{ p: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        startIcon={<Edit fontSize="small" />}
+                        onClick={() => {
+                          loadTemplateIntoBuilder(t);
+                          setEditorOpen(true);
+                        }}
+                        sx={{ flex: 1 }}
+                      >
+                        Customize
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => {
+                          loadTemplateIntoBuilder(t);
+                          setTab('bulk');
+                        }}
+                      >
+                        Use
+                      </Button>
+                    </Box>
+                  </Card>
+                </Grid>
+              ))}
+            </Grid>
+          </Box>
+
+          {/* Saved Custom Company Templates */}
+          <Box>
+            <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5 }}>Your Company Templates</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+              Custom layouts, logos, tables, and dynamic fields saved by your organization.
+            </Typography>
+            {templates.filter((t) => !t.system).length === 0 ? (
+              <Alert severity="info">
+                No custom company templates saved yet. Click <b>Customize</b> on any predefined template or <b>Create Blank Template</b> to save your own.
+              </Alert>
+            ) : (
+              <Grid container spacing={2}>
+                {templates.filter((t) => !t.system).map((t) => (
+                  <Grid item xs={12} sm={6} md={4} key={t.id}>
+                    <Card variant="outlined" sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                      <CardContent sx={{ flex: 1 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                          <Chip label={t.docType.replace(/_/g, ' ')} size="small" color="primary" variant="outlined" />
+                          <Chip label="Saved" size="small" color="success" />
+                        </Box>
+                        <Typography variant="subtitle2" fontWeight={700} gutterBottom>{t.name}</Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                          {t.description || 'Custom organization template.'}
+                        </Typography>
+                      </CardContent>
+                      <Divider />
+                      <Box sx={{ p: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          startIcon={<Edit fontSize="small" />}
+                          onClick={() => {
+                            loadTemplateIntoBuilder(t);
+                            setEditorOpen(true);
+                          }}
+                          sx={{ flex: 1 }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => {
+                            loadTemplateIntoBuilder(t);
+                            setTab('bulk');
+                          }}
+                        >
+                          Bulk Issue
+                        </Button>
+                        <Button
+                          size="small"
+                          color="error"
+                          onClick={async () => {
+                            await deleteDocumentTemplate(t.id);
+                            setSuccess(`Deleted template "${t.name}".`);
+                            const res = await getDocumentTemplates();
+                            setTemplates(res.data || []);
+                          }}
+                        >
+                          <DeleteOutline fontSize="small" />
+                        </Button>
+                      </Box>
+                    </Card>
+                  </Grid>
+                ))}
+              </Grid>
+            )}
+          </Box>
+        </Stack>
       ) : tab === 'templates' ? (
         <Stack spacing={2}>
-          {/* Top Studio Bar: Template Picker, Name, Type, Preview & Save */}
+          {/* Top Studio Bar: Back, Template Picker, Name, Type, Preview & Save */}
           <Card variant="outlined">
             <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                <Button size="small" variant="outlined" startIcon={<ArrowBack />} onClick={() => setEditorOpen(false)}>
+                  All Templates
+                </Button>
                 <TextField
                   select
                   label="Load Template"
@@ -521,22 +676,46 @@ function AdminDocumentsPage() {
                       ))}
                   </Grid>
 
+                  <TextField
+                    select
+                    label="Designate Specific Signatory (Optional — for Drafts)"
+                    size="small"
+                    fullWidth
+                    value={designatedSignerId}
+                    onChange={(e) => setDesignatedSignerId(e.target.value)}
+                    helperText="If set, only this authorized person (e.g. CEO / HR Head) can sign the issued drafts"
+                  >
+                    <MenuItem value="">Any Authorized Signatory</MenuItem>
+                    {signatories.map((s) => (
+                      <MenuItem key={s.id} value={s.id}>
+                        {s.fullName} ({s.jobTitle || s.customRoleName || s.baseRole})
+                      </MenuItem>
+                    ))}
+                  </TextField>
+
                   <FormControlLabel
-                    control={<Checkbox checked={signAndSend} onChange={(e) => setSignAndSend(e.target.checked)} />}
-                    label={<Typography variant="body2" fontWeight={500}>Company-sign and email all selected candidates immediately</Typography>}
+                    control={
+                      <Checkbox
+                        checked={canSign && signAndSend}
+                        disabled={!canSign}
+                        onChange={(e) => setSignAndSend(e.target.checked)}
+                      />
+                    }
+                    label={
+                      <Typography variant="body2" fontWeight={500}>
+                        {canSign
+                          ? 'Company-sign and email all selected candidates immediately'
+                          : 'Company-sign immediately (Requires DOCUMENTS_SIGN permission — will save as Drafts)'}
+                      </Typography>
+                    }
                   />
 
-                  {signAndSend && (
+                  {canSign && signAndSend && (
                     <Stack spacing={1.5}>
-                      <Grid container spacing={2}>
-                        <Grid item xs={12} sm={6}>
-                          <TextField label="Signatory Name" size="small" fullWidth value={signerName} onChange={(e) => setSignerName(e.target.value)} placeholder="Leave blank for account name" />
-                        </Grid>
-                        <Grid item xs={12} sm={6}>
-                          <TextField label="Signatory Title" size="small" fullWidth value={signerTitle} onChange={(e) => setSignerTitle(e.target.value)} />
-                        </Grid>
-                      </Grid>
-                      <SignaturePad value={signatureData} onChange={setSignatureData} defaultTypedName={signerName} />
+                      <Alert severity="info">
+                        Signing as verified user: <b>{user?.fullName}</b> ({user?.jobTitle || user?.customRoleName || 'Authorized Signatory'} · {user?.email})
+                      </Alert>
+                      <SignaturePad value={signatureData} onChange={setSignatureData} defaultTypedName={user?.fullName || ''} />
                     </Stack>
                   )}
 
@@ -545,7 +724,17 @@ function AdminDocumentsPage() {
                     size="large"
                     startIcon={<Send />}
                     disabled={bulkSubmitting || selectedCandidateIds.length === 0}
-                    onClick={handleBulkSubmit}
+                    onClick={() => {
+                      if (canSign && signAndSend) {
+                        if (!signatureData) {
+                          setError('Please draw or type your company signature before sending in bulk.');
+                          return;
+                        }
+                        setConfirmBulkOpen(true);
+                      } else {
+                        handleBulkSubmit();
+                      }
+                    }}
                   >
                     {bulkSubmitting
                       ? 'Generating...'
@@ -559,6 +748,18 @@ function AdminDocumentsPage() {
           </Grid>
         </Grid>
       )}
+
+      <ConfirmActionDialog
+        open={confirmBulkOpen}
+        title="Confirm Bulk Sign & Send"
+        severity="warning"
+        confirmColor="primary"
+        confirmLabel={`Sign & Send (${selectedCandidateIds.length})`}
+        loading={bulkSubmitting}
+        message={`You are about to electronically sign "${bulkTitle || tplName}" as ${user?.fullName} and email it to ${selectedCandidateIds.length} candidate(s). Signed documents cannot be edited afterwards.`}
+        onConfirm={handleBulkSubmit}
+        onClose={() => setConfirmBulkOpen(false)}
+      />
     </AdminLayout>
   );
 }

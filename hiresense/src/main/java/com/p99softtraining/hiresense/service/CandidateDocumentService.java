@@ -10,6 +10,7 @@ import com.p99softtraining.hiresense.entity.HiringDrive;
 import com.p99softtraining.hiresense.entity.User;
 import com.p99softtraining.hiresense.enums.DocumentStatus;
 import com.p99softtraining.hiresense.enums.DocumentType;
+import com.p99softtraining.hiresense.enums.Permission;
 import com.p99softtraining.hiresense.enums.SignerRole;
 import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.repository.CandidateDocumentRepository;
@@ -17,6 +18,7 @@ import com.p99softtraining.hiresense.repository.CandidateRepository;
 import com.p99softtraining.hiresense.repository.DocumentSignatureRepository;
 import com.p99softtraining.hiresense.repository.DocumentTemplateRepository;
 import com.p99softtraining.hiresense.repository.HiringDriveRepository;
+import com.p99softtraining.hiresense.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -40,11 +42,14 @@ public class CandidateDocumentService {
     private final DocumentSignatureRepository signatureRepository;
     private final HiringDriveRepository hiringDriveRepository;
     private final CandidateRepository candidateRepository;
+    private final UserRepository userRepository;
     private final SecurityService securityService;
+    private final PermissionService permissionService;
     private final AiDocumentDraftService aiDocumentDraftService;
     private final DocumentPdfService documentPdfService;
     private final BgvService bgvService;
     private final EmailQueueService emailQueueService;
+    private final ActivityLogService activityLogService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Transactional(readOnly = true)
@@ -152,8 +157,11 @@ public class CandidateDocumentService {
             String title,
             String bodyText,
             Map<String, String> terms,
-            LocalDateTime expiresAt
+            LocalDateTime expiresAt,
+            UUID designatedSignerId
     ) {
+        User current = securityService.getCurrentUser();
+        permissionService.requirePermission(current, Permission.DOCUMENTS_MANAGE);
         Company company = securityService.getCurrentUserCompany();
         HiringDrive drive = resolveDrive(hiringDriveId, company.getId());
         Candidate candidate = resolveCandidate(candidateId, hiringDriveId);
@@ -161,12 +169,14 @@ public class CandidateDocumentService {
         DocumentTemplate template = templateId != null
                 ? templateRepository.findById(templateId).orElse(null)
                 : null;
+        User designatedSigner = resolveDesignatedSigner(designatedSignerId, company.getId());
 
         CandidateDocument doc = new CandidateDocument();
         doc.setCompany(company);
         doc.setHiringDrive(drive);
         doc.setCandidate(candidate);
         doc.setTemplate(template);
+        doc.setDesignatedSigner(designatedSigner);
         doc.setDocType(docType != null ? docType : DocumentType.OFFER_LETTER);
         doc.setTitle(title != null && !title.isBlank() ? title.trim() : doc.getDocType().name().replace('_', ' '));
         doc.setBodyText(bodyText);
@@ -188,6 +198,7 @@ public class CandidateDocumentService {
             Map<String, String> terms,
             String logoData,
             String layoutJson,
+            UUID designatedSignerId,
             boolean signAndSend,
             String signerName,
             String signerTitle,
@@ -195,8 +206,11 @@ public class CandidateDocumentService {
             String ipAddress,
             String userAgent
     ) {
+        User current = securityService.getCurrentUser();
+        permissionService.requirePermission(current, Permission.DOCUMENTS_MANAGE);
         Company company = securityService.getCurrentUserCompany();
         HiringDrive drive = resolveDrive(hiringDriveId, company.getId());
+        User designatedSigner = resolveDesignatedSigner(designatedSignerId, company.getId());
         DocumentTemplate template = templateId != null
                 ? templateRepository.findById(templateId).orElse(null)
                 : null;
@@ -239,6 +253,7 @@ public class CandidateDocumentService {
             doc.setHiringDrive(drive);
             doc.setCandidate(candidate);
             doc.setTemplate(template);
+            doc.setDesignatedSigner(designatedSigner);
             doc.setDocType(resolvedType);
             doc.setTitle(resolvedTitle);
             doc.setBodyText(mergedBody);
@@ -276,11 +291,17 @@ public class CandidateDocumentService {
     ) {
         Company company = securityService.getCurrentUserCompany();
         User admin = securityService.getCurrentUser();
+        permissionService.requirePermission(admin, Permission.DOCUMENTS_SIGN);
+
         CandidateDocument doc = documentRepository.findById(documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Document not found"));
         if (!doc.getCompany().getId().equals(company.getId())
                 || !doc.getHiringDrive().getId().equals(hiringDriveId)) {
             throw new AccessDeniedException("Access denied");
+        }
+        if (doc.getDesignatedSigner() != null && !doc.getDesignatedSigner().getId().equals(admin.getId())) {
+            throw new AccessDeniedException(
+                    "This document is designated to be signed by " + doc.getDesignatedSigner().getFullName() + ".");
         }
         if (doc.getStatus() == DocumentStatus.COMPLETED) {
             throw new IllegalStateException("Document is already signed by both parties.");
@@ -291,15 +312,20 @@ public class CandidateDocumentService {
         doc.setStatus(DocumentStatus.SENT_TO_CANDIDATE);
         documentRepository.save(doc);
 
+        String verifiedTitle = (admin.getJobTitle() != null && !admin.getJobTitle().isBlank())
+                ? admin.getJobTitle().trim()
+                : (admin.getCompanyRole() != null ? admin.getCompanyRole().getName() : "Authorized Signatory");
+
         DocumentSignature sig = signatureRepository
                 .findByDocumentIdAndSignerRole(doc.getId(), SignerRole.COMPANY)
                 .orElseGet(DocumentSignature::new);
         sig.setDocument(doc);
         sig.setSignerRole(SignerRole.COMPANY);
         sig.setSignerUserId(admin.getId());
-        sig.setSignerName(signerName != null && !signerName.isBlank() ? signerName.trim() : admin.getFullName());
+        // Verified identity locked to authenticated user — never client-spoofed
+        sig.setSignerName(admin.getFullName());
         sig.setSignerEmail(admin.getEmail());
-        sig.setSignerTitle(signerTitle != null && !signerTitle.isBlank() ? signerTitle.trim() : "Authorized Signatory");
+        sig.setSignerTitle(verifiedTitle);
         sig.setSignatureData(signatureData);
         sig.setDocumentSha256(hash);
         sig.setIpAddress(ipAddress);
@@ -321,6 +347,8 @@ public class CandidateDocumentService {
                             "Best regards,\n" + company.getName() + " Hiring Team"
             );
         }
+        activityLogService.record(company, admin, "DOCUMENTS", "DOCUMENT_COMPANY_SIGNED", "DOCUMENT", doc.getId().toString(),
+                "Signed & sent '" + doc.getTitle() + "' to " + candidate.getEmail(), ipAddress);
         return documentToMap(doc);
     }
 
@@ -382,6 +410,8 @@ public class CandidateDocumentService {
             bgvService.ensureBgvCaseExists(doc.getCompany(), doc.getHiringDrive(), doc.getCandidate());
         }
 
+        activityLogService.record(doc.getCompany(), user, "DOCUMENTS", "DOCUMENT_CANDIDATE_SIGNED", "DOCUMENT", doc.getId().toString(),
+                doc.getCandidate().getFullName() + " countersigned '" + doc.getTitle() + "'", ipAddress);
         return documentToMap(doc);
     }
 
@@ -444,6 +474,16 @@ public class CandidateDocumentService {
         return c;
     }
 
+    private User resolveDesignatedSigner(UUID designatedSignerId, UUID companyId) {
+        if (designatedSignerId == null) return null;
+        User signer = userRepository.findByIdAndCompany_Id(designatedSignerId, companyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Designated signatory not found in your company"));
+        if (!permissionService.hasPermission(signer, Permission.DOCUMENTS_SIGN)) {
+            throw new IllegalArgumentException(signer.getFullName() + " does not have DOCUMENTS_SIGN permission.");
+        }
+        return signer;
+    }
+
     private Map<String, Object> templateToMap(DocumentTemplate t) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", t.getId());
@@ -477,6 +517,9 @@ public class CandidateDocumentService {
         m.put("declineReason", doc.getDeclineReason());
         m.put("expiresAt", doc.getExpiresAt());
         m.put("createdAt", doc.getCreatedAt());
+        m.put("designatedSignerId", doc.getDesignatedSigner() != null ? doc.getDesignatedSigner().getId() : null);
+        m.put("designatedSignerName", doc.getDesignatedSigner() != null ? doc.getDesignatedSigner().getFullName() : null);
+        m.put("designatedSignerEmail", doc.getDesignatedSigner() != null ? doc.getDesignatedSigner().getEmail() : null);
         m.put("signatures", sigs.stream().map(s -> {
             Map<String, Object> sm = new LinkedHashMap<>();
             sm.put("id", s.getId());

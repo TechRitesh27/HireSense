@@ -7,3 +7,4 @@ export { default as EducationExperienceSection } from './EducationExperienceSect
 export { default as ResumePreviewDialog } from './ResumePreviewDialog';
 export { default as DriveNavHeader } from './DriveNavHeader';
 export { default as SignaturePad } from './SignaturePad';
+export { default as ConfirmActionDialog } from './ConfirmActionDialog';

@@ -97,6 +97,9 @@ public class CandidatePortalController {
         profile.setDegree(request.getDegree());
         profile.setBranch(request.getBranch());
         profile.setGraduationYear(request.getGraduationYear());
+        if (request.getShareTrackRecord() != null) {
+            profile.setShareTrackRecord(request.getShareTrackRecord());
+        }
         if (request.getEducations() != null) {
             try {
                 profile.setEducationJson(objectMapper.writeValueAsString(request.getEducations()));
@@ -256,7 +259,26 @@ public class CandidatePortalController {
         m.put("resumeFileName", p.getResumeFileName() != null ? p.getResumeFileName() : "");
         m.put("educations", parseJsonList(p.getEducationJson(), new TypeReference<List<EducationEntry>>() {}));
         m.put("experiences", parseJsonList(p.getExperienceJson(), new TypeReference<List<ExperienceEntry>>() {}));
+        m.put("shareTrackRecord", p.isShareTrackRecord());
+        m.put("trackRecordPreview", computeTrackRecord(user.getEmail()));
         return m;
+    }
+
+    private Map<String, Object> computeTrackRecord(String email) {
+        List<Candidate> apps = candidateRepository.findByEmailIgnoreCaseOrderByCreatedAtDesc(email);
+        List<EvaluationResult> allEvals = new ArrayList<>();
+        for (Candidate app : apps) {
+            allEvals.addAll(evaluationResultRepository.findAllByCandidateIdAndHiringDriveId(app.getId(), app.getHiringDrive().getId()));
+        }
+        List<EvaluationResult> scored = allEvals.stream().filter(e -> e.getTotalScore() != null).toList();
+        double avg = scored.stream().mapToDouble(EvaluationResult::getTotalScore).average().orElse(0.0);
+        double best = scored.stream().mapToDouble(EvaluationResult::getTotalScore).max().orElse(0.0);
+        Map<String, Object> tr = new LinkedHashMap<>();
+        tr.put("drivesParticipated", apps.size());
+        tr.put("roundsEvaluated", scored.size());
+        tr.put("averageScore", Math.round(avg * 10.0) / 10.0);
+        tr.put("bestScore", Math.round(best * 10.0) / 10.0);
+        return tr;
     }
 
     private <T> List<T> parseJsonList(String json, TypeReference<List<T>> typeRef) {

@@ -210,6 +210,60 @@ function AdminCandidateDetailPage() {
           </Card>
         )}
 
+        {history?.crossDriveShowcase && (
+          <Card variant="outlined" sx={{ mb: 3, borderColor: 'primary.light' }}>
+            <CardHeader
+              title="Verified Cross-Drive Track Record"
+              subheader="Candidate opted in to share verified performance across previous hiring drives."
+              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+              action={
+                <Chip
+                  label={`Avg ${history.crossDriveShowcase.averageScore}% · Best ${history.crossDriveShowcase.bestScore}%`}
+                  color="primary"
+                  size="small"
+                  sx={{ mr: 1, mt: 0.5 }}
+                />
+              }
+            />
+            <Divider />
+            <CardContent>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
+                <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.drivesParticipated} Hiring Drive(s)`} />
+                <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.roundsEvaluated} Evaluated Round(s)`} />
+                <Chip size="small" color="primary" variant="outlined" label={`Average Score: ${history.crossDriveShowcase.averageScore}%`} />
+                <Chip size="small" color="success" variant="outlined" label={`Peak Score: ${history.crossDriveShowcase.bestScore}%`} />
+              </Stack>
+              {history.crossDriveShowcase.highlights?.length > 0 && (
+                <Stack spacing={1}>
+                  {history.crossDriveShowcase.highlights.map((h, idx) => (
+                    <Box
+                      key={idx}
+                      sx={{
+                        px: 1.5,
+                        py: 1,
+                        borderRadius: 1.5,
+                        border: '1px solid #e4e4e7',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Typography variant="body2">
+                        <b>{h.driveTitle}</b> · {h.roundName} {h.roundType ? `(${h.roundType})` : ''}
+                      </Typography>
+                      <Chip
+                        size="small"
+                        label={`${h.score}%`}
+                        color={h.score >= 70 ? 'success' : h.score >= 45 ? 'warning' : 'default'}
+                      />
+                    </Box>
+                  ))}
+                </Stack>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
         {skillChartData.length > 0 && (
           <Box sx={{ mb: 3 }}>
             <BarChartCard
@@ -267,6 +321,60 @@ function AdminCandidateDetailPage() {
                   {history.currentCompany ? ` @ ${history.currentCompany}` : ''}
                   {history.experienceYears != null ? ` · ${history.experienceYears} yr(s)` : ''}
                 </Typography>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {history?.crossDriveShowcase && (
+          <Card variant="outlined" sx={{ mb: 3, borderColor: 'primary.light' }}>
+            <CardHeader
+              title="Verified Cross-Drive Track Record"
+              subheader="Candidate opted in to share verified performance across previous hiring drives."
+              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+              action={
+                <Chip
+                  label={`Avg ${history.crossDriveShowcase.averageScore}% · Best ${history.crossDriveShowcase.bestScore}%`}
+                  color="primary"
+                  size="small"
+                  sx={{ mr: 1, mt: 0.5 }}
+                />
+              }
+            />
+            <Divider />
+            <CardContent>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
+                <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.drivesParticipated} Hiring Drive(s)`} />
+                <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.roundsEvaluated} Evaluated Round(s)`} />
+                <Chip size="small" color="primary" variant="outlined" label={`Average Score: ${history.crossDriveShowcase.averageScore}%`} />
+                <Chip size="small" color="success" variant="outlined" label={`Peak Score: ${history.crossDriveShowcase.bestScore}%`} />
+              </Stack>
+              {history.crossDriveShowcase.highlights?.length > 0 && (
+                <Stack spacing={1}>
+                  {history.crossDriveShowcase.highlights.map((h, idx) => (
+                    <Box
+                      key={idx}
+                      sx={{
+                        px: 1.5,
+                        py: 1,
+                        borderRadius: 1.5,
+                        border: '1px solid #e4e4e7',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Typography variant="body2">
+                        <b>{h.driveTitle}</b> · {h.roundName} {h.roundType ? `(${h.roundType})` : ''}
+                      </Typography>
+                      <Chip
+                        size="small"
+                        label={`${h.score}%`}
+                        color={h.score >= 70 ? 'success' : h.score >= 45 ? 'warning' : 'default'}
+                      />
+                    </Box>
+                  ))}
+                </Stack>
               )}
             </CardContent>
           </Card>

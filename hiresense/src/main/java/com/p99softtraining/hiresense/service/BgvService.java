@@ -36,6 +36,7 @@ public class BgvService {
     private final CandidateRepository candidateRepository;
     private final SecurityService securityService;
     private final EmailQueueService emailQueueService;
+    private final ActivityLogService activityLogService;
 
     @Transactional
     public Map<String, Object> initiateBgvForDrive(UUID hiringDriveId, UUID candidateId, boolean sendEmail) {
@@ -52,6 +53,9 @@ public class BgvService {
         }
 
         BgvCase bgvCase = ensureBgvCaseExists(company, drive, candidate);
+        User current = securityService.getCurrentUser();
+        activityLogService.record(company, current, "BGV", "BGV_INITIATED", "CANDIDATE", candidate.getId().toString(),
+                "Initiated BGV for " + candidate.getFullName() + " (" + drive.getTitle() + ")", null);
         if (sendEmail && candidate.getEmail() != null && !candidate.getEmail().isBlank()) {
             emailQueueService.enqueueHiringEmail(
                     candidate.getId(),
@@ -122,6 +126,8 @@ public class BgvService {
         bgvCheckRepository.save(check);
 
         recomputeCaseStatus(bgvCase);
+        activityLogService.record(company, reviewer, "BGV", "BGV_CHECK_REVIEWED", "BGV_CHECK", check.getId().toString(),
+                "Marked '" + check.getLabel() + "' as " + status.name() + " for " + bgvCase.getCandidate().getFullName(), null);
         return toMap(bgvCase);
     }
 
@@ -152,6 +158,8 @@ public class BgvService {
         bgvCheckRepository.save(check);
 
         recomputeCaseStatus(bgvCase);
+        activityLogService.record(bgvCase.getCompany(), user, "BGV", "BGV_PROOF_SUBMITTED", "BGV_CHECK", check.getId().toString(),
+                user.getFullName() + " submitted proof for '" + check.getLabel() + "'", null);
         return toMap(bgvCase);
     }
 

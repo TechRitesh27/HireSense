@@ -21,4 +21,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByIdAndRole(UUID id, Role role);
 
     java.util.List<User> findByCompanyIdAndRole(UUID companyId, Role role);
+
+    java.util.List<User> findByCompanyIdOrderByFullNameAsc(UUID companyId);
 }

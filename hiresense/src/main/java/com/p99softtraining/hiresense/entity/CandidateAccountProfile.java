@@ -52,4 +52,7 @@ public class CandidateAccountProfile extends BaseEntity {
 
     @Column(name = "experience_json", columnDefinition = "TEXT")
     private String experienceJson;
+
+    @Column(name = "share_track_record", nullable = false)
+    private boolean shareTrackRecord = false;
 }

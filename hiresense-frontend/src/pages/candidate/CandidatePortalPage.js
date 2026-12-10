@@ -14,6 +14,8 @@ import {
   Tabs,
   Tab,
   TextField,
+  FormControlLabel,
+  Switch,
 } from '@mui/material';
 import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
@@ -427,6 +429,40 @@ function CandidatePortalPage() {
                       </>
                     )}
                   </Stack>
+                </Box>
+
+                <Box sx={{ p: 2, borderRadius: 2, border: `1px solid ${tokens.border}`, bgcolor: '#fafafa' }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={700}>
+                        Verified Cross-Drive Track Record
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Optionally showcase your past hiring drive participation and assessment/interview scores to recruiters.
+                      </Typography>
+                    </Box>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={Boolean(profile.shareTrackRecord)}
+                          onChange={(e) => setProfile({ ...profile, shareTrackRecord: e.target.checked })}
+                        />
+                      }
+                      label={
+                        <Typography variant="caption" fontWeight={600}>
+                          {profile.shareTrackRecord ? 'Public to Recruiters' : 'Private'}
+                        </Typography>
+                      }
+                    />
+                  </Box>
+                  {profile.trackRecordPreview && (
+                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
+                      <Chip size="small" variant="outlined" label={`${profile.trackRecordPreview.drivesParticipated} Drive(s)`} />
+                      <Chip size="small" variant="outlined" label={`${profile.trackRecordPreview.roundsEvaluated} Round(s) Scored`} />
+                      <Chip size="small" color="primary" variant="outlined" label={`Avg Score: ${profile.trackRecordPreview.averageScore}%`} />
+                      <Chip size="small" color="success" variant="outlined" label={`Best Score: ${profile.trackRecordPreview.bestScore}%`} />
+                    </Box>
+                  )}
                 </Box>
 
                 <Button type="submit" variant="contained" size="large" disabled={savingProfile}>

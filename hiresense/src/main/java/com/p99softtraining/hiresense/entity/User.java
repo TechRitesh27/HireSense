@@ -31,6 +31,13 @@ public class User extends BaseEntity{
     @JoinColumn(name = "company_id")
     private Company company;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "company_role_id")
+    private CompanyRole companyRole;
+
+    @Column(name = "job_title", length = 150)
+    private String jobTitle;
+
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = false;
 

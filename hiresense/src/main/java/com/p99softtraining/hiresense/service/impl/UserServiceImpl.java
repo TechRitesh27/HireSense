@@ -23,7 +23,9 @@ import com.p99softtraining.hiresense.exception.ResourceNotFoundException;
 import com.p99softtraining.hiresense.repository.CompanyRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
 import com.p99softtraining.hiresense.security.JwtService;
+import com.p99softtraining.hiresense.service.ActivityLogService;
 import com.p99softtraining.hiresense.service.EmailQueueService;
+import com.p99softtraining.hiresense.service.PermissionService;
 import com.p99softtraining.hiresense.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -48,6 +50,8 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final EmailQueueService emailQueueService;
+    private final PermissionService permissionService;
+    private final ActivityLogService activityLogService;
 
     @Value("${app.frontend.url:http://localhost:3000}")
     private String frontendUrl;
@@ -114,6 +118,15 @@ public class UserServiceImpl implements UserService {
         }
 
         String token = jwtService.generateToken(user.getEmail(), user.getRole().name());
+
+        if (user.getCompany() != null) {
+            activityLogService.record(
+                    user.getCompany(), user, "AUTH", "LOGIN_SUCCESS",
+                    "USER", user.getId().toString(),
+                    "Signed in as " + user.getRole().name() + (user.getCompanyRole() != null ? " (" + user.getCompanyRole().getName() + ")" : ""),
+                    null
+            );
+        }
 
         return buildAuthResponse(token, user);
     }
@@ -474,8 +487,15 @@ public class UserServiceImpl implements UserService {
                 .fullName(user.getFullName())
                 .email(user.getEmail())
                 .role(user.getRole())
+                .jobTitle(user.getJobTitle())
+                .permissions(new java.util.ArrayList<>(permissionService.resolvePermissions(user)))
                 .emailVerified(user.isEmailVerified())
                 .accountStatus(user.getAccountStatus());
+
+        if (user.getCompanyRole() != null) {
+            builder.customRoleId(user.getCompanyRole().getId());
+            builder.customRoleName(user.getCompanyRole().getName());
+        }
 
         if (user.getCompany() != null) {
             builder.companyId(user.getCompany().getId());

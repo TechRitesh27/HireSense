@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Button, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { UploadFile } from '@mui/icons-material';
 
 /**
- * Reusable HTML5 Canvas + Typed E-Signature capture component.
+ * Reusable HTML5 Canvas + Typed + Image Upload E-Signature capture component.
  * Calls onChange(base64PngDataUrl) whenever the signature changes (or '' when cleared).
  */
 function SignaturePad({ value, onChange, defaultTypedName = '' }) {
   const canvasRef = useRef(null);
-  const [mode, setMode] = useState('draw'); // 'draw' | 'type'
+  const [mode, setMode] = useState('draw'); // 'draw' | 'type' | 'upload'
   const [typedName, setTypedName] = useState(defaultTypedName);
+  const [uploadedPreview, setUploadedPreview] = useState('');
   const [drawing, setDrawing] = useState(false);
 
   useEffect(() => {
@@ -91,6 +93,31 @@ function SignaturePad({ value, onChange, defaultTypedName = '' }) {
     onChange(offscreen.toDataURL('image/png'));
   };
 
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const offscreen = document.createElement('canvas');
+        offscreen.width = 420;
+        offscreen.height = 120;
+        const ctx = offscreen.getContext('2d');
+        const scale = Math.min(400 / img.width, 108 / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (420 - w) / 2, (120 - h) / 2, w, h);
+        const pngUrl = offscreen.toDataURL('image/png');
+        setUploadedPreview(pngUrl);
+        onChange(pngUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   return (
     <Box sx={{ border: '1px solid #e4e4e7', borderRadius: 2, p: 1.5, bgcolor: '#fafafa' }}>
       <Tabs
@@ -99,6 +126,8 @@ function SignaturePad({ value, onChange, defaultTypedName = '' }) {
           setMode(v);
           if (v === 'type' && typedName.trim()) {
             renderTypedSignature(typedName);
+          } else if (v === 'upload' && uploadedPreview) {
+            onChange(uploadedPreview);
           } else {
             onChange('');
           }
@@ -107,6 +136,7 @@ function SignaturePad({ value, onChange, defaultTypedName = '' }) {
       >
         <Tab value="draw" label="Draw Signature" />
         <Tab value="type" label="Type Signature" />
+        <Tab value="upload" label="Upload Image" />
       </Tabs>
 
       {mode === 'draw' ? (
@@ -133,7 +163,7 @@ function SignaturePad({ value, onChange, defaultTypedName = '' }) {
             <Button size="small" onClick={clearCanvas}>Clear</Button>
           </Box>
         </Stack>
-      ) : (
+      ) : mode === 'type' ? (
         <Stack spacing={1}>
           <TextField
             size="small"
@@ -148,6 +178,32 @@ function SignaturePad({ value, onChange, defaultTypedName = '' }) {
               <Typography sx={{ fontFamily: 'Georgia, "Times New Roman", serif', fontStyle: 'italic', fontSize: 26, color: '#18181b' }}>
                 {typedName}
               </Typography>
+            </Box>
+          )}
+        </Stack>
+      ) : (
+        <Stack spacing={1.25}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Button component="label" size="small" variant="outlined" startIcon={<UploadFile fontSize="small" />}>
+              {uploadedPreview ? 'Change Signature Image' : 'Upload Signature (PNG / JPG)'}
+              <input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={handleImageUpload} />
+            </Button>
+            {uploadedPreview && (
+              <Button
+                size="small"
+                color="error"
+                onClick={() => {
+                  setUploadedPreview('');
+                  onChange('');
+                }}
+              >
+                Remove
+              </Button>
+            )}
+          </Box>
+          {uploadedPreview && (
+            <Box sx={{ p: 1.5, bgcolor: '#ffffff', border: '1px dashed #cbd5e1', borderRadius: 1.5, textAlign: 'center' }}>
+              <img src={uploadedPreview} alt="Uploaded signature" style={{ maxHeight: 80, maxWidth: '100%', objectFit: 'contain' }} />
             </Box>
           )}
         </Stack>

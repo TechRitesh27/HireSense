@@ -44,6 +44,8 @@ public class CandidateProfileUpdateRequest {
 
     private String resumeFileName;
 
+    private Boolean shareTrackRecord;
+
     private List<EducationEntry> educations;
 
     private List<ExperienceEntry> experiences;

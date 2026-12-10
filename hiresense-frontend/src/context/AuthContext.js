@@ -30,9 +30,26 @@ export function AuthProvider({ children }) {
 
   const isAuthenticated = Boolean(token);
   const role = user?.role || null;
+  const permissions = user?.permissions || null;
+
+  const hasPermission = useCallback((perm) => {
+    if (!perm) return true;
+    if (Array.isArray(permissions)) {
+      return permissions.includes(perm);
+    }
+    return role === 'COMPANY_ADMIN';
+  }, [permissions, role]);
+
+  const hasAnyPermission = useCallback((perms = []) => {
+    if (!perms.length) return true;
+    return perms.some((p) => hasPermission(p));
+  }, [hasPermission]);
 
   return (
-    <AuthContext.Provider value={{ token, user, role, isAuthenticated, loginUser, logoutUser, updateUser }}>
+    <AuthContext.Provider value={{
+      token, user, role, permissions, isAuthenticated,
+      loginUser, logoutUser, updateUser, hasPermission, hasAnyPermission,
+    }}>
       {children}
     </AuthContext.Provider>
   );

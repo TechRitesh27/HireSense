@@ -63,7 +63,7 @@ public class AdminDocumentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(documentService.bulkCreateDocuments(
                 hiringDriveId, req.getCandidateIds(), req.getTemplateId(), req.getDocType(),
                 req.getTitle(), req.getBodyText(), req.getTerms(), req.getLogoData(), req.getLayoutJson(),
-                req.isSignAndSend(), req.getSignerName(), req.getSignerTitle(), req.getSignatureData(), ip, ua));
+                req.getDesignatedSignerId(), req.isSignAndSend(), req.getSignerName(), req.getSignerTitle(), req.getSignatureData(), ip, ua));
     }
 
     @GetMapping("/hiring-drives/{hiringDriveId}/candidates/{candidateId}/documents")
@@ -92,7 +92,7 @@ public class AdminDocumentController {
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(documentService.createDocument(
                 hiringDriveId, candidateId, req.getTemplateId(), req.getDocType(),
-                req.getTitle(), req.getBodyText(), req.getTerms(), req.getExpiresAt()));
+                req.getTitle(), req.getBodyText(), req.getTerms(), req.getExpiresAt(), req.getDesignatedSignerId()));
     }
 
     @PostMapping("/hiring-drives/{hiringDriveId}/documents/{documentId}/sign-and-send")
@@ -141,6 +141,7 @@ public class AdminDocumentController {
         private Map<String, String> terms;
         private String logoData;
         private String layoutJson;
+        private UUID designatedSignerId;
         private boolean signAndSend;
         private String signerName;
         private String signerTitle;
@@ -163,6 +164,7 @@ public class AdminDocumentController {
         private String bodyText;
         private Map<String, String> terms;
         private LocalDateTime expiresAt;
+        private UUID designatedSignerId;
     }
 
     @Data

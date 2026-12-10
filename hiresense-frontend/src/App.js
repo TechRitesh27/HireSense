@@ -33,6 +33,7 @@ const AdminRankingsPage      = React.lazy(() => import('./pages/admin/AdminRanki
 const AdminDriveOperationsPage = React.lazy(() => import('./pages/admin/AdminDriveOperationsPage'));
 const AdminBillingDashboardPage = React.lazy(() => import('./pages/admin/AdminBillingDashboardPage'));
 const AdminDocumentsPage = React.lazy(() => import('./pages/admin/AdminDocumentsPage'));
+const AdminTeamRolesPage = React.lazy(() => import('./pages/admin/AdminTeamRolesPage'));
 
 // Phase 3
 const AdminCandidateDetailPage = React.lazy(() => import('./pages/admin/AdminCandidateDetailPage'));
@@ -138,6 +139,14 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
                     <AdminDocumentsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/team-roles"
+                element={
+                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                    <AdminTeamRolesPage />
                   </ProtectedRoute>
                 }
               />

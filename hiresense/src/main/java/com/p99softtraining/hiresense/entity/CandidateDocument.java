@@ -30,6 +30,10 @@ public class CandidateDocument extends BaseEntity {
     @JoinColumn(name = "template_id")
     private DocumentTemplate template;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "designated_signer_id")
+    private User designatedSigner;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "doc_type", nullable = false, length = 50)
     private DocumentType docType;
