@@ -29,3 +29,5 @@ logs/
 .jqwik-database
 resume_test.bin
 
+
+./abc
