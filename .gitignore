@@ -28,3 +28,6 @@ logs/
 # Test & temporary artifacts
 .jqwik-database
 resume_test.bin
+
+
+./abc
