@@ -19,6 +19,7 @@ import UnauthorizedPage from './pages/UnauthorizedPage';
 const LandingPage = React.lazy(() => import('./pages/LandingPage'));
 const RegisterPage = React.lazy(() => import('./pages/auth/RegisterPage'));
 const PublicApplyPage = React.lazy(() => import('./pages/public/PublicApplyPage'));
+const HealthCheckPage = React.lazy(() => import('./pages/public/HealthCheckPage'));
 const ActivateAccountPage = React.lazy(() => import('./pages/auth/ActivateAccountPage'));
 const ResetPasswordPage = React.lazy(() => import('./pages/auth/ResetPasswordPage'));
 
@@ -73,6 +74,7 @@ function App() {
               <Route path="/forgot-password" element={<ResetPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/apply/:slug" element={<PublicApplyPage />} />
+              <Route path="/health" element={<HealthCheckPage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
               {/* Company Admin */}
