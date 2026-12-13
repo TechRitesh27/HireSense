@@ -17,7 +17,7 @@ import {
   FormControlLabel,
   Switch,
 } from '@mui/material';
-import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline } from '@mui/icons-material';
+import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline, EmojiEvents, WorkspacePremium } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
 import CandidateOffersAndBgvSection from '../../components/candidate/CandidateOffersAndBgvSection';
@@ -30,6 +30,7 @@ import {
   updateMyCandidateProfile,
   deleteMyCandidateResume,
 } from '../../api/candidatePortalApi';
+import { getMyReputation } from '../../api/reputationApi';
 import { uploadPublicResume } from '../../api/publicApi';
 import { getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 import { REGEX } from '../../utils/validation';
@@ -50,6 +51,7 @@ function CandidatePortalPage() {
   const [applications, setApplications] = useState([]);
   const [openDrives, setOpenDrives] = useState([]);
   const [profile, setProfile] = useState(null);
+  const [reputation, setReputation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingResume, setUploadingResume] = useState(false);
@@ -69,13 +71,15 @@ function CandidatePortalPage() {
     const load = async () => {
       try {
         setLoading(true);
-        const [appRes, drivesRes, profRes] = await Promise.all([
+        const [appRes, drivesRes, profRes, repRes] = await Promise.all([
           getMyApplications(),
           getOpenDrives(),
           getMyCandidateProfile(),
+          getMyReputation().catch(() => ({ data: null })),
         ]);
         setApplications(appRes.data);
         setOpenDrives(drivesRes.data);
+        setReputation(repRes.data);
         const p = profRes.data;
         if ((!p.educations || p.educations.length === 0) && (p.collegeName || p.degree)) {
           p.educations = [{ collegeName: p.collegeName, degree: p.degree, branch: p.branch, graduationYear: p.graduationYear || '' }];
@@ -199,6 +203,41 @@ function CandidatePortalPage() {
         onClearError={() => setError('')}
         onClearSuccess={() => setSuccess('')}
       />
+
+      {reputation && (
+        <Card variant="outlined" sx={{ mb: 2.5, bgcolor: '#fafafa' }}>
+          <CardContent sx={{ py: 1.75, '&:last-child': { pb: 1.75 } }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                <Chip
+                  icon={<WorkspacePremium fontSize="small" />}
+                  label={`${reputation.totalPoints ?? 0} Global Points`}
+                  color="primary"
+                  sx={{ fontWeight: 700 }}
+                />
+                {reputation.globalRank ? (
+                  <Chip
+                    icon={<EmojiEvents fontSize="small" />}
+                    label={`Global Rank #${reputation.globalRank} of ${reputation.totalPublicCandidates}`}
+                    color="warning"
+                    variant="outlined"
+                    sx={{ fontWeight: 600 }}
+                  />
+                ) : (
+                  <Typography variant="caption" color="text.secondary">
+                    Enable &ldquo;Verified Cross-Drive Track Record&rdquo; in My Profile to appear on the Global Leaderboard
+                  </Typography>
+                )}
+              </Box>
+              <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                {(reputation.medals || []).map((m) => (
+                  <Chip key={m.code} label={m.title} size="small" color={m.tier || 'default'} variant="outlined" />
+                ))}
+              </Box>
+            </Box>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs
         value={tab}

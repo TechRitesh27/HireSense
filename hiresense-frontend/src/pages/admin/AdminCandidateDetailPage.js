@@ -227,12 +227,25 @@ function AdminCandidateDetailPage() {
             />
             <Divider />
             <CardContent>
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length || history.globalReputation?.medals?.length ? 2 : 0 }}>
+                {history.globalReputation?.globalRank && (
+                  <Chip size="small" color="warning" label={`Global Rank #${history.globalReputation.globalRank}`} sx={{ fontWeight: 700 }} />
+                )}
+                {history.globalReputation?.totalPoints != null && (
+                  <Chip size="small" color="primary" label={`${history.globalReputation.totalPoints} Global Pts`} sx={{ fontWeight: 700 }} />
+                )}
                 <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.drivesParticipated} Hiring Drive(s)`} />
                 <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.roundsEvaluated} Evaluated Round(s)`} />
                 <Chip size="small" color="primary" variant="outlined" label={`Average Score: ${history.crossDriveShowcase.averageScore}%`} />
                 <Chip size="small" color="success" variant="outlined" label={`Peak Score: ${history.crossDriveShowcase.bestScore}%`} />
               </Stack>
+              {history.globalReputation?.medals?.length > 0 && (
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
+                  {history.globalReputation.medals.map((m) => (
+                    <Chip key={m.code} size="small" color={m.tier || 'default'} variant="outlined" label={`Medal: ${m.title}`} />
+                  ))}
+                </Stack>
+              )}
               {history.crossDriveShowcase.highlights?.length > 0 && (
                 <Stack spacing={1}>
                   {history.crossDriveShowcase.highlights.map((h, idx) => (
@@ -343,12 +356,25 @@ function AdminCandidateDetailPage() {
             />
             <Divider />
             <CardContent>
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length || history.globalReputation?.medals?.length ? 2 : 0 }}>
+                {history.globalReputation?.globalRank && (
+                  <Chip size="small" color="warning" label={`Global Rank #${history.globalReputation.globalRank}`} sx={{ fontWeight: 700 }} />
+                )}
+                {history.globalReputation?.totalPoints != null && (
+                  <Chip size="small" color="primary" label={`${history.globalReputation.totalPoints} Global Pts`} sx={{ fontWeight: 700 }} />
+                )}
                 <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.drivesParticipated} Hiring Drive(s)`} />
                 <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.roundsEvaluated} Evaluated Round(s)`} />
                 <Chip size="small" color="primary" variant="outlined" label={`Average Score: ${history.crossDriveShowcase.averageScore}%`} />
                 <Chip size="small" color="success" variant="outlined" label={`Peak Score: ${history.crossDriveShowcase.bestScore}%`} />
               </Stack>
+              {history.globalReputation?.medals?.length > 0 && (
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
+                  {history.globalReputation.medals.map((m) => (
+                    <Chip key={m.code} size="small" color={m.tier || 'default'} variant="outlined" label={`Medal: ${m.title}`} />
+                  ))}
+                </Stack>
+              )}
               {history.crossDriveShowcase.highlights?.length > 0 && (
                 <Stack spacing={1}>
                   {history.crossDriveShowcase.highlights.map((h, idx) => (

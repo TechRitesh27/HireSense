@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { WorkOutline, AccountBalanceWallet, Description, AdminPanelSettings } from '@mui/icons-material';
+import { WorkOutline, AccountBalanceWallet, Description, AdminPanelSettings, EmojiEvents } from '@mui/icons-material';
 import { PortalLayout } from './ui';
 import { useAuth } from '../context/AuthContext';
 
@@ -9,6 +9,12 @@ const ALL_NAV_ITEMS = [
     icon: <WorkOutline fontSize="small" />,
     path: '/admin/hiring-drives',
     perms: ['DRIVES_VIEW', 'DRIVES_MANAGE', 'CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'RANKINGS_DECIDE'],
+  },
+  {
+    label: 'Global Talent',
+    icon: <EmojiEvents fontSize="small" />,
+    path: '/admin/talent-leaderboard',
+    perms: ['CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'DRIVES_VIEW'],
   },
   {
     label: 'Document Studio',

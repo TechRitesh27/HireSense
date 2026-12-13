@@ -34,6 +34,7 @@ import com.p99softtraining.hiresense.repository.SessionQuestionEvalRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
 import com.p99softtraining.hiresense.service.CandidateService;
 import com.p99softtraining.hiresense.service.EmailQueueService;
+import com.p99softtraining.hiresense.service.GlobalReputationService;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.SecurityService;
 import com.p99softtraining.hiresense.service.SpreadsheetDownloader;
@@ -64,6 +65,7 @@ public class CandidateServiceImpl implements CandidateService {
     private final SessionQuestionEvalRepository sessionQuestionEvalRepository;
     private final UserRepository userRepository;
     private final CandidateAccountProfileRepository accountProfileRepository;
+    private final GlobalReputationService globalReputationService;
     private final SecurityService securityService;
     private final EmailQueueService emailQueueService;
     private final ResumeIntelligenceService resumeIntelligenceService;
@@ -510,6 +512,7 @@ public class CandidateServiceImpl implements CandidateService {
         resp.put("rounds", roundHistory);
         resp.put("skillBreakdown", skillBreakdown);
         resp.put("crossDriveShowcase", buildCrossDriveShowcaseIfOptedIn(candidate.getEmail()));
+        resp.put("globalReputation", globalReputationService.getPublicReputationByEmail(candidate.getEmail()));
         return resp;
     }
 
