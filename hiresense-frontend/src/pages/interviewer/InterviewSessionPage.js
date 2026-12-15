@@ -10,6 +10,7 @@ import {
 } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
+import { PageLoader } from '../../components/ui';
 import { getSession, evaluateQuestion, submitSession, addCustomQuestion } from '../../api/sessionApi';
 import { getCandidateProfile } from '../../api/resumeApi';
 
@@ -213,7 +214,7 @@ function InterviewSessionPage() {
   if (loading) {
     return (
       <InterviewerLayout>
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}><CircularProgress /></Box>
+        <PageLoader variant="detail" message="Loading interview session..." />
       </InterviewerLayout>
     );
   }

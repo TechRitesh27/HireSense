@@ -9,6 +9,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
+import { PageLoader } from '../../components/ui';
 import {
   startOrResumeAiInterview,
   submitAiInterviewAnswer,
@@ -28,6 +29,7 @@ function CandidateAiInterviewPage() {
   const [listening, setListening] = useState(false);
 
   const recognitionRef = useRef(null);
+  const baseAnswerRef = useRef('');
   const bottomRef = useRef(null);
   const lastSpokenTurnIdRef = useRef(null);
 
@@ -95,16 +97,38 @@ function CandidateAiInterviewPage() {
       setListening(false);
       return;
     }
+    baseAnswerRef.current = answer.trim();
     const rec = new SpeechRec();
     rec.lang = 'en-US';
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.continuous = true;
     rec.onresult = (event) => {
-      let transcript = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript + ' ';
+      const finalSegments = [];
+      let interimSegment = '';
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        const text = (res[0]?.transcript || '').trim();
+        if (!text) continue;
+        if (res.isFinal) {
+          const prev = finalSegments[finalSegments.length - 1];
+          if (!prev) {
+            finalSegments.push(text);
+          } else if (text.toLowerCase() === prev.toLowerCase()) {
+            // Skip exact duplicate final segment emitted by some browsers
+          } else if (text.toLowerCase().startsWith(prev.toLowerCase())) {
+            // Replace cumulative final segment if browser emitted an expanded version
+            finalSegments[finalSegments.length - 1] = text;
+          } else {
+            finalSegments.push(text);
+          }
+        } else {
+          interimSegment = text;
+        }
       }
-      setAnswer((prev) => `${prev}${prev ? ' ' : ''}${transcript.trim()}`);
+      const combined = [baseAnswerRef.current, ...finalSegments, interimSegment]
+        .filter(Boolean)
+        .join(' ');
+      setAnswer(combined);
     };
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
@@ -125,6 +149,7 @@ function CandidateAiInterviewPage() {
       const res = await submitAiInterviewAnswer(session.id, answer.trim());
       setSession(res.data);
       setAnswer('');
+      baseAnswerRef.current = '';
     } catch (err) {
       setError(err.response?.data?.message || err.response?.data || 'Failed to submit answer.');
     } finally {
@@ -193,7 +218,7 @@ function CandidateAiInterviewPage() {
         {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
         {loading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Box>
+          <PageLoader variant="detail" message="Starting AI interview session..." />
         ) : session ? (
           <Stack spacing={2}>
             {/* Conversation Timeline */}

@@ -7,7 +7,7 @@ import {
 import { Add, ArrowBack, DeleteOutline, Description, Edit, Save, Send, Visibility } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
 import CanvaDocumentEditor, { buildDefaultCanvasFromBody, extractDynamicFieldsFromCanvas } from '../../components/admin/CanvaDocumentEditor';
-import { SignaturePad, ConfirmActionDialog } from '../../components/ui';
+import { SignaturePad, ConfirmActionDialog, PageLoader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { getHiringDrives } from '../../api/hiringDriveApi';
 import { getCandidates } from '../../api/candidateApi';
@@ -273,7 +273,7 @@ function AdminDocumentsPage() {
       </Tabs>
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="cards" message="Loading document templates..." />
       ) : tab === 'templates' && !editorOpen ? (
         <Stack spacing={3}>
           {/* Predefined System Templates */}

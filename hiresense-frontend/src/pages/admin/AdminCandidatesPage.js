@@ -14,7 +14,7 @@ import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { DriveNavHeader } from '../../components/ui';
+import { DriveNavHeader, PageLoader } from '../../components/ui';
 import { getCandidates, createCandidate, recalculateAtsScores, uploadCandidatesExcel, importCandidatesFromUrl, bulkAtsFilter, reopenCandidate } from '../../api/candidateApi';
 import { uploadPublicResume } from '../../api/publicApi';
 import { getRounds } from '../../api/roundApi';
@@ -435,7 +435,7 @@ function AdminCandidatesPage() {
       </Collapse>
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="table" message="Loading candidates..." />
       ) : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">

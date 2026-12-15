@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress,
+  Alert, Avatar, Box, Button, Card, CardContent, Chip,
   Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, MenuItem,
   Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   TextField, Tooltip, Typography,
 } from '@mui/material';
 import { EmojiEvents, PersonAdd, Refresh, Search, WorkspacePremium } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
+import { PageLoader } from '../../components/ui';
 import { getGlobalTalentLeaderboard } from '../../api/reputationApi';
 import { getHiringDrives } from '../../api/hiringDriveApi';
 import { createCandidate } from '../../api/candidateApi';
@@ -128,7 +129,7 @@ function AdminTalentLeaderboardPage() {
       </Card>
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="table" message="Loading global talent leaderboard..." />
       ) : candidates.length === 0 ? (
         <Alert severity="info">
           No opted-in candidates match your filters yet. Candidates appear here once they enable &ldquo;Verified Cross-Drive Track Record&rdquo; in their profile.

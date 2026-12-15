@@ -8,6 +8,7 @@ import {
 import { Add } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import AdminLayout from '../../components/AdminLayout';
+import { PageLoader } from '../../components/ui';
 import { getInterviewers, createInterviewer } from '../../api/userApi';
 
 function AdminInterviewersPage() {
@@ -67,7 +68,7 @@ function AdminInterviewersPage() {
       {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="table" message="Loading interviewers..." />
       ) : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">

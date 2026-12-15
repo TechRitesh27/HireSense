@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, Card, CardContent, CardHeader, Chip, CircularProgress,
+  Alert, Box, Button, Card, CardContent, CardHeader, Chip,
   Dialog, DialogActions, DialogContent, DialogTitle, Divider, Grid, MenuItem,
   Stack, Step, StepLabel, Stepper, TextField, Typography,
 } from '@mui/material';
 import {
   Add, AutoAwesome, CheckCircle, Download, Draw, VerifiedUser, WarningAmber,
 } from '@mui/icons-material';
-import { SignaturePad, ConfirmActionDialog } from '../ui';
+import { SignaturePad, ConfirmActionDialog, PageLoader } from '../ui';
 import { useAuth } from '../../context/AuthContext';
 import { getAuthorizedSignatories } from '../../api/rbacApi';
 import {
@@ -261,7 +261,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
   }
 
   if (loading) {
-    return <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>;
+    return <PageLoader variant="list" message="Loading offers & background verification..." />;
   }
 
   return (

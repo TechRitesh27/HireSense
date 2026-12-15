@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, Card, CardContent, CardHeader, Chip, CircularProgress,
+  Alert, Box, Button, Card, CardContent, CardHeader, Chip,
   Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, TextField, Typography,
 } from '@mui/material';
 import { Download, Draw, UploadFile, VerifiedUser } from '@mui/icons-material';
-import { SignaturePad } from '../ui';
+import { SignaturePad, PageLoader } from '../ui';
 import {
   getMyCandidateDocuments,
   candidateSignDocument,
@@ -136,7 +136,7 @@ function CandidateOffersAndBgvSection() {
   };
 
   if (loading) {
-    return <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}><CircularProgress /></Box>;
+    return <PageLoader variant="list" message="Loading offers & background verification..." />;
   }
 
   return (

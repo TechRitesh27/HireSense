@@ -7,7 +7,6 @@ import {
   CardActions,
   Typography,
   Button,
-  CircularProgress,
   Alert,
   Stack,
   Chip,
@@ -22,7 +21,7 @@ import { useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
 import CandidateOffersAndBgvSection from '../../components/candidate/CandidateOffersAndBgvSection';
 import { ToastBridge } from '../../context/ToastContext';
-import { PageHeader, StatusBadge, EmptyState, EducationExperienceSection, ResumePreviewDialog } from '../../components/ui';
+import { PageHeader, StatusBadge, EmptyState, EducationExperienceSection, ResumePreviewDialog, PageLoader } from '../../components/ui';
 import {
   getMyApplications,
   getOpenDrives,
@@ -251,7 +250,7 @@ function CandidatePortalPage() {
       </Tabs>
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="cards" message="Loading your portal..." />
       ) : tab === 'applications' ? (
         applications.length === 0 ? (
           <EmptyState

@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, CardHeader, Button,
-  Chip, Stack, Divider, CircularProgress, Alert, LinearProgress,
+  Chip, Stack, Divider, Alert, LinearProgress,
   Grid, Tabs, Tab,
 } from '@mui/material';
 import { Restore, Description, Email, Phone, School, WorkOutline, ArrowBack } from '@mui/icons-material';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import AdminOffersAndBgvTab from '../../components/admin/AdminOffersAndBgvTab';
-import { DriveNavHeader, ResumePreviewDialog, BarChartCard } from '../../components/ui';
+import { DriveNavHeader, ResumePreviewDialog, BarChartCard, PageLoader } from '../../components/ui';
 import { getCandidateProfile } from '../../api/resumeApi';
 import { getCandidateHistory, reopenCandidate } from '../../api/candidateApi';
 import { getAdminAiInterviewTranscripts } from '../../api/aiInterviewApi';
@@ -411,7 +411,7 @@ function AdminCandidateDetailPage() {
         )}
 
         {profileLoading && !profile ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}><CircularProgress /></Box>
+          <PageLoader variant="detail" message="Loading candidate profile..." />
         ) : profile ? (
           <Grid container spacing={3}>
             {/* ATS / JD Match Score */}

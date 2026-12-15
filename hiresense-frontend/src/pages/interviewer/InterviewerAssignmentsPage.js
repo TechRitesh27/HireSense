@@ -8,6 +8,7 @@ import {
 import { PlayArrow, PersonSearch, Search, CheckCircleOutline, Schedule, AssignmentInd, Description } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
+import { PageLoader } from '../../components/ui';
 import { getAssignedCandidates, startSession } from '../../api/sessionApi';
 import { tokens } from '../../theme/theme';
 
@@ -169,7 +170,7 @@ function InterviewerAssignmentsPage() {
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="list" message="Loading assigned interviews..." />
       ) : filteredCandidates.length === 0 ? (
         <Box sx={{ textAlign: 'center', mt: 8 }}>
           <Typography color="text.secondary">

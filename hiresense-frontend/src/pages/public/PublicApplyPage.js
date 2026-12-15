@@ -7,7 +7,6 @@ import {
   TextField,
   Button,
   Alert,
-  CircularProgress,
   Stack,
   Chip,
   Divider,
@@ -27,7 +26,7 @@ import {
   submitPublicApplication,
 } from '../../api/publicApi';
 import { getMyCandidateProfile, applyAuthenticated } from '../../api/candidatePortalApi';
-import { EducationExperienceSection, ResumePreviewDialog } from '../../components/ui';
+import { EducationExperienceSection, ResumePreviewDialog, PageLoader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { REGEX, VALIDATION_RULES } from '../../utils/validation';
 import { tokens } from '../../theme/theme';
@@ -364,8 +363,10 @@ function PublicApplyPage() {
 
   if (loading) {
     return (
-      <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: tokens.bg }}>
-        <CircularProgress />
+      <Box sx={{ minHeight: '100vh', bgcolor: tokens.bg, py: 5, px: 2 }}>
+        <Box sx={{ maxWidth: 680, mx: 'auto' }}>
+          <PageLoader variant="detail" message="Loading hiring drive details..." />
+        </Box>
       </Box>
     );
   }

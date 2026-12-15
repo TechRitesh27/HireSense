@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Avatar, Box, Button, Card, CardContent, CardHeader, Checkbox,
-  Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   Divider, FormControlLabel, Grid, IconButton, MenuItem, Stack, Tab, Table,
   TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField,
   Tooltip, Typography,
 } from '@mui/material';
 import { Add, DeleteOutline, Edit, PersonAdd, Refresh, Security } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
-import { ConfirmActionDialog } from '../../components/ui';
+import { ConfirmActionDialog, PageLoader } from '../../components/ui';
 import {
   getPermissionCatalog,
   getRbacRoles,
@@ -232,7 +232,7 @@ function AdminTeamRolesPage() {
       </Tabs>
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="table" message="Loading team & permissions..." />
       ) : tab === 'members' ? (
         <TableContainer component={Card} variant="outlined">
           <Table size="small">

@@ -13,7 +13,6 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  CircularProgress,
   Alert,
   TextField,
   MenuItem,
@@ -36,6 +35,7 @@ import {
   EmptyState,
   DonutChartCard,
   BarChartCard,
+  PageLoader,
 } from '../../components/ui';
 import {
   getCompanyBillingDashboard,
@@ -191,7 +191,7 @@ function AdminBillingDashboardPage() {
       {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="dashboard" message="Loading billing & analytics..." />
       ) : dashboard && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           {/* KPIs */}

@@ -20,7 +20,7 @@ import {
 import { Timer, Send, CheckCircleOutline, ArrowBack, PlayArrow } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
-import { PageHeader, StatusBadge } from '../../components/ui';
+import { PageHeader, StatusBadge, PageLoader } from '../../components/ui';
 import { getAssessmentForCandidate, submitAssessment, runCandidateCode } from '../../api/candidatePortalApi';
 
 const LANGUAGES = [
@@ -230,7 +230,7 @@ function CandidateAssessmentPage() {
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="detail" message="Loading assessment questions..." />
       ) : result ? (
         <Card>
           <CardContent sx={{ p: 4, textAlign: 'center' }}>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Box, CircularProgress, Typography, Alert } from '@mui/material';
+import { Box, Alert } from '@mui/material';
+import { PageLoader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 
 function decodeToken(token) {
@@ -49,6 +50,10 @@ function OAuthCallbackPage() {
     }
   }, [loginUser, navigate, searchParams]);
 
+  if (!error) {
+    return <PageLoader variant="fullscreen" message="Completing sign-in..." />;
+  }
+
   return (
     <Box
       sx={{
@@ -62,16 +67,7 @@ function OAuthCallbackPage() {
         p: 2,
       }}
     >
-      {error ? (
-        <Alert severity="error">{error}</Alert>
-      ) : (
-        <>
-          <CircularProgress />
-          <Typography variant="body1" color="text.secondary">
-            Completing sign-in...
-          </Typography>
-        </>
-      )}
+      <Alert severity="error">{error}</Alert>
     </Box>
   );
 }

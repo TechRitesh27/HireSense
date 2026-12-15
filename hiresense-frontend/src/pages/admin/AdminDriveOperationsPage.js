@@ -11,7 +11,6 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  CircularProgress,
   Alert,
   LinearProgress,
 } from '@mui/material';
@@ -24,7 +23,7 @@ import {
 } from '@mui/icons-material';
 import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { PageHeader, StatusBadge, EmptyState, DriveNavHeader } from '../../components/ui';
+import { PageHeader, StatusBadge, EmptyState, DriveNavHeader, PageLoader } from '../../components/ui';
 import { getDriveOperations } from '../../api/hiringDriveApi';
 import { tokens } from '../../theme/theme';
 
@@ -82,7 +81,7 @@ function AdminDriveOperationsPage() {
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="dashboard" message="Loading drive operations..." />
       ) : data && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           {/* Top KPI Row */}

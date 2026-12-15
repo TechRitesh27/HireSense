@@ -10,7 +10,7 @@ import { Add, MeetingRoom, Email, Videocam, LocationOn, Edit, DeleteOutline, Aut
 import { useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { DriveNavHeader, ConfirmActionDialog } from '../../components/ui';
+import { DriveNavHeader, ConfirmActionDialog, PageLoader } from '../../components/ui';
 import { ToastBridge } from '../../context/ToastContext';
 import { getRounds, createRound, updateRound, deleteRound, recordBulkRoundScores, inviteCandidatesToRound } from '../../api/roundApi';
 import { getCandidates } from '../../api/candidateApi';
@@ -497,7 +497,7 @@ function AdminRoundsPage() {
       )}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="list" message="Loading interview rounds..." />
       ) : rounds.length === 0 ? (
         <Box sx={{ textAlign: 'center', mt: 8 }}>
           <MeetingRoom sx={{ fontSize: 48, color: 'text.disabled', mb: 1 }} />

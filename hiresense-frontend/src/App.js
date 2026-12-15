@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { ThemeProvider, CssBaseline, Box, CircularProgress } from '@mui/material';
+import { ThemeProvider, CssBaseline } from '@mui/material';
+import PageLoader from './components/ui/PageLoader';
 
 import theme from './theme/theme';
 import { AuthProvider } from './context/AuthContext';
@@ -60,11 +61,7 @@ function App() {
       <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
-          <React.Suspense fallback={
-            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
-              <CircularProgress />
-            </Box>
-          }>
+          <React.Suspense fallback={<PageLoader variant="fullscreen" message="Loading HireFlow workspace..." />}>
             <Routes>
               {/* Public */}
               <Route path="/" element={<LandingPage />} />

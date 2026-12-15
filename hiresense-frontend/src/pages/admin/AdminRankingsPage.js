@@ -8,7 +8,6 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  CircularProgress,
   Avatar,
   MenuItem,
   TextField,
@@ -31,7 +30,7 @@ import {
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { PageHeader, StatusBadge, EmptyState, DriveNavHeader } from '../../components/ui';
+import { PageHeader, StatusBadge, EmptyState, DriveNavHeader, PageLoader } from '../../components/ui';
 import { getRankings, getOverallRankings } from '../../api/rankingApi';
 import { getRounds, shortlistCandidates, autoShortlistCandidates } from '../../api/roundApi';
 import { updateCandidateDecision } from '../../api/candidateApi';
@@ -265,7 +264,7 @@ function AdminRankingsPage() {
       </Box>
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="table" message="Loading rankings & decisions..." />
       ) : tab === 'overall' ? (
         overallRankings.length === 0 ? (
           <EmptyState

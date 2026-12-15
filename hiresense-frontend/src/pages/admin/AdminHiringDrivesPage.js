@@ -10,6 +10,7 @@ import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
+import { PageLoader } from '../../components/ui';
 import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateHiringDrivePost, suggestRequiredSkills } from '../../api/hiringDriveApi';
 
 const STATUS_COLORS = {
@@ -223,9 +224,7 @@ function AdminHiringDrivesPage() {
       />
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}>
-          <CircularProgress />
-        </Box>
+        <PageLoader variant="cards" message="Loading hiring drives..." />
       ) : drives.length === 0 ? (
         <Box sx={{ textAlign: 'center', mt: 8 }}>
           <Typography color="text.secondary">No hiring drives yet. Create one to get started.</Typography>

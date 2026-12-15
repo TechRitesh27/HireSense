@@ -12,6 +12,7 @@ import {
 } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import SuperAdminLayout from '../../components/SuperAdminLayout';
+import { PageLoader } from '../../components/ui';
 import {
   getAllCompanies, createCompany,
   getAdminsForCompany, createCompanyAdmin,
@@ -141,7 +142,7 @@ function SuperAdminCompaniesPage() {
       {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="cards" message="Loading companies..." />
       ) : companies.length === 0 ? (
         <Box sx={{ textAlign: 'center', mt: 8 }}>
           <Business sx={{ fontSize: 56, color: 'text.disabled', mb: 1 }} />

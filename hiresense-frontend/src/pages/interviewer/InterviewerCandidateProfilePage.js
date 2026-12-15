@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, CardHeader, Chip, Stack,
-  Divider, CircularProgress, Alert, Grid, Button,
+  Divider, Alert, Grid, Button,
 } from '@mui/material';
 import { ArrowBack } from '@mui/icons-material';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
+import { PageLoader } from '../../components/ui';
 import { getCandidateProfile } from '../../api/resumeApi';
 import { getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 
@@ -60,7 +61,7 @@ function InterviewerCandidateProfilePage() {
       {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}><CircularProgress /></Box>
+        <PageLoader variant="detail" message="Loading candidate profile..." />
       ) : profile ? (
         <Grid container spacing={3}>
           {/* Status + Skills */}
