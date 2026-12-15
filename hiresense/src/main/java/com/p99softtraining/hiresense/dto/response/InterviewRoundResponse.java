@@ -31,4 +31,8 @@ public class InterviewRoundResponse {
     private String venueAddress;
     private LocalDateTime scheduledAt;
     private String instructions;
+    private boolean aiConducted;
+    private Integer aiQuestionCount;
+    private String aiDifficulty;
+    private String aiTopics;
 }

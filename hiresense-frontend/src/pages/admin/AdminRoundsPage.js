@@ -10,7 +10,7 @@ import { Add, MeetingRoom, Email, Videocam, LocationOn, Edit, DeleteOutline, Aut
 import { useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { DriveNavHeader } from '../../components/ui';
+import { DriveNavHeader, ConfirmActionDialog } from '../../components/ui';
 import { ToastBridge } from '../../context/ToastContext';
 import { getRounds, createRound, updateRound, deleteRound, recordBulkRoundScores, inviteCandidatesToRound } from '../../api/roundApi';
 import { getCandidates } from '../../api/candidateApi';
@@ -24,18 +24,20 @@ const ROUND_TYPE_COLORS = {
   ASSESSMENT: 'info',
   CODING: 'success',
   GD: 'warning',
+  AI_INTERVIEW: 'primary',
   CUSTOM: 'default',
 };
 
-const ROUND_TYPES = ['TECHNICAL', 'HR', 'ASSESSMENT', 'CODING', 'GD', 'CUSTOM'];
+const ROUND_TYPES = ['TECHNICAL', 'HR', 'ASSESSMENT', 'CODING', 'GD', 'AI_INTERVIEW', 'CUSTOM'];
 
 const DEFAULT_CAPABILITIES = {
-  TECHNICAL: { requiresInterviewer: true, requiresQuestionScreen: true, requiresCodingScreen: false, isGroupRound: false },
-  HR: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: false },
-  ASSESSMENT: { requiresInterviewer: false, requiresQuestionScreen: true, requiresCodingScreen: false, isGroupRound: false },
-  CODING: { requiresInterviewer: false, requiresQuestionScreen: false, requiresCodingScreen: true, isGroupRound: false },
-  GD: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: true },
-  CUSTOM: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: false },
+  TECHNICAL: { requiresInterviewer: true, requiresQuestionScreen: true, requiresCodingScreen: false, isGroupRound: false, aiConducted: false },
+  HR: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: false, aiConducted: false },
+  ASSESSMENT: { requiresInterviewer: false, requiresQuestionScreen: true, requiresCodingScreen: false, isGroupRound: false, aiConducted: false },
+  CODING: { requiresInterviewer: false, requiresQuestionScreen: false, requiresCodingScreen: true, isGroupRound: false, aiConducted: false },
+  GD: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: true, aiConducted: false },
+  AI_INTERVIEW: { requiresInterviewer: false, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: false, aiConducted: true },
+  CUSTOM: { requiresInterviewer: true, requiresQuestionScreen: false, requiresCodingScreen: false, isGroupRound: false, aiConducted: false },
 };
 
 function AdminRoundsPage() {
@@ -65,6 +67,7 @@ function AdminRoundsPage() {
   const [savingTest, setSavingTest] = useState(false);
   const [invitingRoundId, setInvitingRoundId] = useState(null);
   const [editingRoundId, setEditingRoundId] = useState(null);
+  const [deleteRoundTarget, setDeleteRoundTarget] = useState(null);
 
   // AI Question Generator & Submission Viewer state
   const [aiTopics, setAiTopics] = useState('OOP, DSA, OS, DBMS, Networking');
@@ -167,15 +170,21 @@ function AdminRoundsPage() {
     setCreateOpen(true);
   };
 
-  const handleDeleteRound = async (round) => {
+  const handleDeleteRound = async () => {
+    if (!deleteRoundTarget) return;
     setError('');
     setScoreSuccess('');
+    setSubmitting(true);
     try {
-      await deleteRound(hiringDriveId, round.id);
-      setScoreSuccess(`Deleted round "${round.name}".`);
+      await deleteRound(hiringDriveId, deleteRoundTarget.id);
+      setScoreSuccess(`Deleted round "${deleteRoundTarget.name}".`);
+      setDeleteRoundTarget(null);
       fetchRounds();
     } catch (err) {
-      setError(err.response?.data || 'Cannot delete this round (it may have existing evaluations or sessions).');
+      setError(err.response?.data || 'Cannot delete this round.');
+      setDeleteRoundTarget(null);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -544,6 +553,9 @@ function AdminRoundsPage() {
                         {round.scheduledAt ? ` · Scheduled: ${String(round.scheduledAt).replace('T', ' ').slice(0, 16)}` : ''}
                       </Typography>
                       <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
+                        {(round.aiConducted || round.roundType === 'AI_INTERVIEW') && (
+                          <Chip icon={<AutoAwesome fontSize="small" />} label={`AI Interviewer (${round.aiQuestionCount || 5} Qs · ${round.aiDifficulty || 'MEDIUM'})`} size="small" color="primary" variant="outlined" />
+                        )}
                         {round.requiresInterviewer && <Chip label="Interviewer Required" size="small" variant="outlined" />}
                         {round.requiresQuestionScreen && <Chip label="Question Screen" size="small" variant="outlined" />}
                         {round.requiresCodingScreen && <Chip label="Coding Screen" size="small" variant="outlined" />}
@@ -593,7 +605,7 @@ function AdminRoundsPage() {
                     <Button size="small" variant="outlined" startIcon={<Edit fontSize="small" />} onClick={() => openEditDialog(round)}>
                       Edit
                     </Button>
-                    <Button size="small" variant="outlined" color="error" startIcon={<DeleteOutline fontSize="small" />} onClick={() => handleDeleteRound(round)}>
+                    <Button size="small" variant="outlined" color="error" startIcon={<DeleteOutline fontSize="small" />} onClick={() => setDeleteRoundTarget(round)}>
                       Delete
                     </Button>
                   </Box>
@@ -724,6 +736,21 @@ function AdminRoundsPage() {
                     control={
                       <Checkbox
                         size="small"
+                        checked={Boolean(watch('aiConducted')) || watch('roundType') === 'AI_INTERVIEW'}
+                        onChange={(e) => {
+                          setValue('aiConducted', e.target.checked);
+                          if (e.target.checked) setValue('requiresInterviewer', false);
+                        }}
+                      />
+                    }
+                    label={<Typography variant="body2">Autonomous AI Interviewer (AI asks questions, evaluates answers &amp; replies)</Typography>}
+                  />
+                </Grid>
+                <Grid item xs={12}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
                         checked={Boolean(watch('isElimination'))}
                         onChange={(e) => setValue('isElimination', e.target.checked)}
                       />
@@ -733,6 +760,50 @@ function AdminRoundsPage() {
                 </Grid>
               </Grid>
             </Box>
+
+            {(Boolean(watch('aiConducted')) || watch('roundType') === 'AI_INTERVIEW') && (
+              <Box sx={{ p: 1.5, borderRadius: 1.5, border: '1px solid #bfdbfe', bgcolor: '#eff6ff' }}>
+                <Typography variant="caption" fontWeight={700} color="primary" sx={{ display: 'block', mb: 1 }}>
+                  AI INTERVIEWER SETTINGS
+                </Typography>
+                <Grid container spacing={1.5}>
+                  <Grid item xs={12} sm={6}>
+                    <TextField
+                      label="Core Questions"
+                      type="number"
+                      size="small"
+                      fullWidth
+                      defaultValue={5}
+                      inputProps={{ min: 2, max: 15 }}
+                      {...register('aiQuestionCount')}
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <TextField
+                      select
+                      label="Difficulty"
+                      size="small"
+                      fullWidth
+                      value={watch('aiDifficulty') || 'MEDIUM'}
+                      onChange={(e) => setValue('aiDifficulty', e.target.value)}
+                    >
+                      <MenuItem value="EASY">EASY</MenuItem>
+                      <MenuItem value="MEDIUM">MEDIUM</MenuItem>
+                      <MenuItem value="HARD">HARD</MenuItem>
+                    </TextField>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <TextField
+                      label="Focus Topics (Optional, comma-separated)"
+                      size="small"
+                      fullWidth
+                      placeholder="e.g. Java, Spring Boot, SQL, System Design"
+                      {...register('aiTopics')}
+                    />
+                  </Grid>
+                </Grid>
+              </Box>
+            )}
 
             {watchedDeliveryMode === 'OFFLINE' ? (
               <TextField
@@ -1257,6 +1328,18 @@ function AdminRoundsPage() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <ConfirmActionDialog
+        open={Boolean(deleteRoundTarget)}
+        title={`Delete Round "${deleteRoundTarget?.name || ''}"?`}
+        message="This will archive (soft-delete) this round and hide it from active rounds. Existing evaluations and historical records remain safely preserved in the database without breaking any references."
+        severity="warning"
+        confirmLabel="Delete Round"
+        confirmColor="error"
+        loading={submitting}
+        onConfirm={handleDeleteRound}
+        onClose={() => !submitting && setDeleteRoundTarget(null)}
+      />
     </AdminLayout>
   );
 }

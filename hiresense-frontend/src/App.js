@@ -26,6 +26,7 @@ const ResetPasswordPage = React.lazy(() => import('./pages/auth/ResetPasswordPag
 // Candidate Portal
 const CandidatePortalPage = React.lazy(() => import('./pages/candidate/CandidatePortalPage'));
 const CandidateAssessmentPage = React.lazy(() => import('./pages/candidate/CandidateAssessmentPage'));
+const CandidateAiInterviewPage = React.lazy(() => import('./pages/candidate/CandidateAiInterviewPage'));
 
 // Admin pages (Phase 2+ — placeholders for now)
 const AdminHiringDrivesPage  = React.lazy(() => import('./pages/admin/AdminHiringDrivesPage'));
@@ -236,6 +237,14 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['CANDIDATE']}>
                     <CandidateAssessmentPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/candidate/ai-interview/:roundId"
+                element={
+                  <ProtectedRoute allowedRoles={['CANDIDATE']}>
+                    <CandidateAiInterviewPage />
                   </ProtectedRoute>
                 }
               />

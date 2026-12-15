@@ -77,7 +77,8 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         }
 
         RoundType type = request.getRoundType();
-        boolean defaultInterviewer = type == RoundType.TECHNICAL || type == RoundType.HR || type == RoundType.GD;
+        boolean isAi = type == RoundType.AI_INTERVIEW || Boolean.TRUE.equals(request.getAiConducted());
+        boolean defaultInterviewer = !isAi && (type == RoundType.TECHNICAL || type == RoundType.HR || type == RoundType.GD);
         boolean defaultQuestion = type == RoundType.ASSESSMENT || type == RoundType.TECHNICAL;
         boolean defaultCoding = type == RoundType.CODING;
         boolean defaultGroup = type == RoundType.GD;
@@ -89,7 +90,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         round.setRoundOrder(request.getRoundOrder() != null ? request.getRoundOrder() : 1);
         round.setCutoffScore(request.getCutoffScore() != null ? request.getCutoffScore() : 0.0);
         round.setDeliveryMode(deliveryMode);
-        round.setRequiresInterviewer(request.getRequiresInterviewer() != null ? request.getRequiresInterviewer() : defaultInterviewer);
+        round.setRequiresInterviewer(!isAi && (request.getRequiresInterviewer() != null ? request.getRequiresInterviewer() : defaultInterviewer));
         round.setRequiresQuestionScreen(request.getRequiresQuestionScreen() != null ? request.getRequiresQuestionScreen() : defaultQuestion);
         round.setRequiresCodingScreen(request.getRequiresCodingScreen() != null ? request.getRequiresCodingScreen() : defaultCoding);
         round.setGroupRound(request.getIsGroupRound() != null ? request.getIsGroupRound() : defaultGroup);
@@ -98,6 +99,10 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         round.setVenueAddress(venue != null && !venue.isBlank() ? venue : null);
         round.setScheduledAt(request.getScheduledAt());
         round.setInstructions(request.getInstructions() != null && !request.getInstructions().isBlank() ? request.getInstructions().trim() : null);
+        round.setAiConducted(isAi);
+        round.setAiQuestionCount(request.getAiQuestionCount() != null ? request.getAiQuestionCount() : 5);
+        round.setAiDifficulty(request.getAiDifficulty() != null && !request.getAiDifficulty().isBlank() ? request.getAiDifficulty().trim() : "MEDIUM");
+        round.setAiTopics(request.getAiTopics() != null && !request.getAiTopics().isBlank() ? request.getAiTopics().trim() : null);
 
         return toResponse(roundRepository.save(round));
     }
@@ -141,6 +146,12 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         round.setVenueAddress(venue != null && !venue.isBlank() ? venue : null);
         round.setScheduledAt(request.getScheduledAt());
         round.setInstructions(request.getInstructions() != null && !request.getInstructions().isBlank() ? request.getInstructions().trim() : null);
+        boolean isAi = request.getRoundType() == RoundType.AI_INTERVIEW || Boolean.TRUE.equals(request.getAiConducted());
+        round.setAiConducted(isAi);
+        if (isAi) round.setRequiresInterviewer(false);
+        if (request.getAiQuestionCount() != null) round.setAiQuestionCount(request.getAiQuestionCount());
+        if (request.getAiDifficulty() != null && !request.getAiDifficulty().isBlank()) round.setAiDifficulty(request.getAiDifficulty().trim());
+        round.setAiTopics(request.getAiTopics() != null && !request.getAiTopics().isBlank() ? request.getAiTopics().trim() : null);
 
         return toResponse(roundRepository.save(round));
     }
@@ -153,10 +164,23 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         resolveCompanyHiringDrive(hiringDriveId, company.getId());
         InterviewRound round = roundRepository.findById(roundId)
                 .orElseThrow(() -> new ResourceNotFoundException("Interview round not found"));
-        if (!round.getHiringDrive().getId().equals(hiringDriveId)) {
+        if (!round.getHiringDrive().getId().equals(hiringDriveId) || round.isDeleted()) {
             throw new ResourceNotFoundException("Interview round not found");
         }
-        roundRepository.delete(round);
+        // Soft delete so historical evaluations, sessions, and assignments remain intact without FK errors
+        round.setDeleted(true);
+        round.setDeletedAt(java.time.LocalDateTime.now());
+        roundRepository.save(round);
+
+        // Detach any candidate whose currentRound points to this soft-deleted round
+        List<InterviewRound> remaining = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(hiringDriveId);
+        InterviewRound fallbackRound = remaining.isEmpty() ? null : remaining.get(0);
+        for (Candidate c : candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId)) {
+            if (c.getCurrentRound() != null && c.getCurrentRound().getId().equals(roundId)) {
+                c.setCurrentRound(fallbackRound);
+                candidateRepository.save(c);
+            }
+        }
     }
 
     @Override
@@ -448,6 +472,10 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                 .venueAddress(round.getVenueAddress())
                 .scheduledAt(round.getScheduledAt())
                 .instructions(round.getInstructions())
+                .aiConducted(round.isAiConducted())
+                .aiQuestionCount(round.getAiQuestionCount())
+                .aiDifficulty(round.getAiDifficulty())
+                .aiTopics(round.getAiTopics())
                 .build();
     }
 }

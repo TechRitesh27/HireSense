@@ -11,6 +11,7 @@ import AdminOffersAndBgvTab from '../../components/admin/AdminOffersAndBgvTab';
 import { DriveNavHeader, ResumePreviewDialog, BarChartCard } from '../../components/ui';
 import { getCandidateProfile } from '../../api/resumeApi';
 import { getCandidateHistory, reopenCandidate } from '../../api/candidateApi';
+import { getAdminAiInterviewTranscripts } from '../../api/aiInterviewApi';
 import { getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 
 function TabPanel({ children, value, index }) {
@@ -33,17 +34,20 @@ function AdminCandidateDetailPage() {
   const [reopening, setReopening] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [resumeOpen, setResumeOpen] = useState(false);
+  const [aiTranscripts, setAiTranscripts] = useState([]);
 
   // Load automatically parsed profile + round history
   const fetchProfile = useCallback(async () => {
     try {
       setProfileLoading(true);
-      const [profRes, histRes] = await Promise.all([
+      const [profRes, histRes, aiRes] = await Promise.all([
         getCandidateProfile(candidateId).catch(() => ({ data: null })),
         hiringDriveId ? getCandidateHistory(hiringDriveId, candidateId).catch(() => ({ data: null })) : Promise.resolve({ data: null }),
+        hiringDriveId ? getAdminAiInterviewTranscripts(hiringDriveId, candidateId).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
       ]);
       setProfile(profRes.data);
       setHistory(histRes.data);
+      setAiTranscripts(aiRes.data || []);
     } finally {
       setProfileLoading(false);
     }
@@ -616,15 +620,82 @@ function AdminCandidateDetailPage() {
         )}
       </TabPanel>
 
-      {/* ── Tab 2: Session Questions ── */}
+      {/* ── Tab 2: AI Interview Transcripts & Session Questions ── */}
       <TabPanel value={tab} index={2}>
-        <Alert severity="info" sx={{ mb: 2 }}>
-          Questions are generated when the interviewer starts an interview session for this candidate.
-        </Alert>
-        <Typography variant="body2" color="text.secondary">
-          The interviewer selects the difficulty level and number of questions at the moment the session begins,
-          and the questions appear inside the active interview session view.
-        </Typography>
+        {aiTranscripts.length > 0 ? (
+          <Stack spacing={2.5}>
+            {aiTranscripts.map((s) => (
+              <Card variant="outlined" key={s.id}>
+                <CardHeader
+                  title={`AI Interview — ${s.roundName}`}
+                  subheader={`Status: ${s.status}${s.overallScore != null ? ` · Overall Score: ${s.overallScore}%` : ''}`}
+                  titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+                  action={
+                    s.overallScore != null && (
+                      <Chip
+                        label={`${s.overallScore}%`}
+                        color={s.overallScore >= 70 ? 'success' : s.overallScore >= 45 ? 'warning' : 'error'}
+                        size="small"
+                        sx={{ mr: 1, mt: 0.5, fontWeight: 700 }}
+                      />
+                    )
+                  }
+                />
+                <Divider />
+                <CardContent>
+                  {s.aiSummary && (
+                    <Alert severity="info" sx={{ mb: 2 }}>
+                      <b>AI Executive Summary:</b> {s.aiSummary}
+                    </Alert>
+                  )}
+                  <Stack spacing={1.5}>
+                    {(s.turns || []).map((t) => (
+                      <Box key={t.id} sx={{ p: 1.5, borderRadius: 2, border: '1px solid #e4e4e7', bgcolor: '#fafafa' }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75, flexWrap: 'wrap', gap: 1 }}>
+                          <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center' }}>
+                            <Typography variant="caption" fontWeight={700}>Q{t.turnOrder}</Typography>
+                            {t.skill && <Chip label={t.skill} size="small" variant="outlined" />}
+                            {t.followup && <Chip label="Follow-up" size="small" color="info" />}
+                          </Box>
+                          {t.scoreOutOf10 != null && (
+                            <Chip
+                              label={`${t.scoreOutOf10}/10 (${t.verdict})`}
+                              size="small"
+                              color={t.verdict === 'GOOD' ? 'success' : t.verdict === 'AVERAGE' ? 'warning' : 'error'}
+                            />
+                          )}
+                        </Box>
+                        <Typography variant="body2" fontWeight={600} sx={{ mb: 0.75 }}>{t.questionText}</Typography>
+                        <Typography variant="body2" sx={{ mb: 0.75, whiteSpace: 'pre-line' }}>
+                          <b>Candidate:</b> {t.candidateAnswer || '(Not answered yet)'}
+                        </Typography>
+                        {t.understandingSummary && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                            <b>AI Evaluation:</b> {t.understandingSummary}
+                          </Typography>
+                        )}
+                        {t.aiReply && (
+                          <Typography variant="caption" color="primary" sx={{ display: 'block' }}>
+                            <b>AI Reply:</b> {t.aiReply}
+                          </Typography>
+                        )}
+                      </Box>
+                    ))}
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+          </Stack>
+        ) : (
+          <>
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Questions are generated when the interviewer starts an interview session for this candidate, or automatically during an AI-conducted interview round.
+            </Alert>
+            <Typography variant="body2" color="text.secondary">
+              No AI interview transcripts recorded for this candidate yet.
+            </Typography>
+          </>
+        )}
       </TabPanel>
 
       {/* ── Tab 3: Offers, Documents & BGV ── */}

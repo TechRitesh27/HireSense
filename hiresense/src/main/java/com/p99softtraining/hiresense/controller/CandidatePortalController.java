@@ -49,6 +49,7 @@ public class CandidatePortalController {
     private final RoundAssessmentRepository assessmentRepository;
     private final AssessmentSubmissionRepository submissionRepository;
     private final EvaluationResultRepository evaluationResultRepository;
+    private final AiInterviewSessionRepository aiInterviewSessionRepository;
     private final CodeRunnerService codeRunnerService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -325,6 +326,17 @@ public class CandidatePortalController {
                 rMap.put("venueAddress", r.getVenueAddress());
                 rMap.put("scheduledAt", r.getScheduledAt());
                 rMap.put("instructions", r.getInstructions());
+                boolean isAi = r.isAiConducted() || r.getRoundType() == com.p99softtraining.hiresense.enums.RoundType.AI_INTERVIEW;
+                rMap.put("aiConducted", isAi);
+                rMap.put("aiQuestionCount", r.getAiQuestionCount());
+                rMap.put("aiDifficulty", r.getAiDifficulty());
+                if (isAi) {
+                    String aiStatus = aiInterviewSessionRepository
+                            .findByCandidateIdAndInterviewRoundId(c.getId(), r.getId())
+                            .map(s -> s.getStatus().name())
+                            .orElse("NOT_STARTED");
+                    rMap.put("aiInterviewStatus", aiStatus);
+                }
                 roundSchedules.add(rMap);
 
                 assessmentRepository.findByInterviewRoundId(r.getId()).ifPresent(a -> {

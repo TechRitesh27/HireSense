@@ -17,7 +17,7 @@ import {
   FormControlLabel,
   Switch,
 } from '@mui/material';
-import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline, EmojiEvents, WorkspacePremium } from '@mui/icons-material';
+import { Code, OpenInNew, WorkOutline, UploadFile, PersonOutline, Visibility, DeleteOutline, CheckCircleOutline, EmojiEvents, WorkspacePremium, AutoAwesome } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import CandidateLayout from '../../components/CandidateLayout';
 import CandidateOffersAndBgvSection from '../../components/candidate/CandidateOffersAndBgvSection';
@@ -325,7 +325,20 @@ function CandidatePortalPage() {
                                   {r.isGroupRound && <Chip label="Group" size="small" color="secondary" variant="outlined" />}
                                 </Stack>
                                 <Stack direction="row" spacing={1} alignItems="center">
-                                  {linkedAssessment ? (
+                                  {(r.aiConducted || r.roundType === 'AI_INTERVIEW') ? (
+                                    r.aiInterviewStatus === 'COMPLETED' ? (
+                                      <StatusBadge label="AI Interview Completed" variant="success" />
+                                    ) : (
+                                      <Button
+                                        size="small"
+                                        variant="contained"
+                                        startIcon={<AutoAwesome fontSize="small" />}
+                                        onClick={() => navigate(`/candidate/ai-interview/${r.roundId}`)}
+                                      >
+                                        {r.aiInterviewStatus === 'IN_PROGRESS' ? 'Resume AI Interview' : 'Start AI Interview'}
+                                      </Button>
+                                    )
+                                  ) : linkedAssessment ? (
                                     linkedAssessment.submitted ? (
                                       <StatusBadge label="Submitted" variant="success" />
                                     ) : linkedAssessment.windowStatus === 'UPCOMING' ? (

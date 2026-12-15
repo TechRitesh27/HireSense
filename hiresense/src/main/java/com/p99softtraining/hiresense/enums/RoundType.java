@@ -6,5 +6,6 @@ public enum RoundType {
     ASSESSMENT,
     CODING,
     GD,
+    AI_INTERVIEW,
     CUSTOM
 }

@@ -45,4 +45,12 @@ public class CreateInterviewRoundRequest {
     private LocalDateTime scheduledAt;
 
     private String instructions;
+
+    private Boolean aiConducted;
+
+    private Integer aiQuestionCount;
+
+    private String aiDifficulty;
+
+    private String aiTopics;
 }
