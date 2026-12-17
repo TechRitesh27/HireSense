@@ -249,8 +249,10 @@ public class PublicApplicationController {
     private HiringDrive resolveActivePublicDrive(String slug) {
         HiringDrive drive = hiringDriveRepository.findByPublicSlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
-        if (drive.getStatus() != HiringDriveStatus.ACTIVE) {
-            throw new IllegalStateException("This hiring drive is not currently accepting applications.");
+        if (drive.getStatus() != HiringDriveStatus.ACTIVE
+                || !drive.isAcceptingApplications()
+                || (drive.getEndDate() != null && drive.getEndDate().isBefore(java.time.LocalDate.now()))) {
+            throw new IllegalStateException("This hiring drive is closed and no longer accepting applications.");
         }
         return drive;
     }

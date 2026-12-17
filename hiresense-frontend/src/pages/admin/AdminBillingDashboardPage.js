@@ -36,6 +36,8 @@ import {
   DonutChartCard,
   BarChartCard,
   PageLoader,
+  DataPagination,
+  usePagination,
 } from '../../components/ui';
 import {
   getCompanyBillingDashboard,
@@ -179,6 +181,9 @@ function AdminBillingDashboardPage() {
       return matchesType && matchesSearch;
     });
   }, [dashboard, txTypeFilter, search]);
+
+  const invoicesPg = usePagination(filteredInvoices, 10);
+  const txPg = usePagination(filteredTransactions, 10);
 
   return (
     <AdminLayout>
@@ -361,7 +366,7 @@ function AdminBillingDashboardPage() {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {filteredInvoices.map((inv) => (
+                        {invoicesPg.pagedItems.map((inv) => (
                           <TableRow key={inv.id}>
                             <TableCell sx={{ fontWeight: 600 }}>{inv.invoiceNumber}</TableCell>
                             <TableCell>{inv.packName}</TableCell>
@@ -377,6 +382,13 @@ function AdminBillingDashboardPage() {
                         ))}
                       </TableBody>
                     </Table>
+                    <DataPagination
+                      count={invoicesPg.totalCount}
+                      page={invoicesPg.page}
+                      rowsPerPage={invoicesPg.rowsPerPage}
+                      onPageChange={invoicesPg.setPage}
+                      onRowsPerPageChange={invoicesPg.setRowsPerPage}
+                    />
                   </TableContainer>
                 )
               ) : filteredTransactions.length === 0 ? (
@@ -394,7 +406,7 @@ function AdminBillingDashboardPage() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {filteredTransactions.map((tx) => (
+                      {txPg.pagedItems.map((tx) => (
                         <TableRow key={tx.id}>
                           <TableCell>
                             <StatusBadge
@@ -421,6 +433,13 @@ function AdminBillingDashboardPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  <DataPagination
+                    count={txPg.totalCount}
+                    page={txPg.page}
+                    rowsPerPage={txPg.rowsPerPage}
+                    onPageChange={txPg.setPage}
+                    onRowsPerPageChange={txPg.setRowsPerPage}
+                  />
                 </TableContainer>
               )}
             </CardContent>

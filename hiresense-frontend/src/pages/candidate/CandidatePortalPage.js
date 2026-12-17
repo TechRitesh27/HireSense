@@ -407,14 +407,38 @@ function CandidatePortalPage() {
           </Grid>
         )
       ) : tab === 'profile' && profile ? (
-        <Card sx={{ maxWidth: 680 }}>
-          <CardContent sx={{ p: 3 }}>
-            <Typography variant="subtitle1" fontWeight={600} gutterBottom>
-              Reusable Candidate Profile
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-              Save your details and resume once—every new hiring drive you apply to will auto-fill automatically.
-            </Typography>
+        <Card sx={{ maxWidth: 820, borderRadius: 3 }}>
+          <Box
+            sx={{
+              px: 3,
+              py: 2.5,
+              borderBottom: `1px solid ${tokens.border}`,
+              background: 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1.5,
+            }}
+          >
+            <Box>
+              <Typography variant="h6" fontWeight={700}>
+                Reusable Candidate Profile
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Save your details and resume once—every new hiring drive you apply to auto-fills in 1 click.
+              </Typography>
+            </Box>
+            {profile.experienceType && (
+              <Chip
+                size="small"
+                color="primary"
+                variant="outlined"
+                label={profile.experienceType === 'EXPERIENCED' ? 'Experienced Professional' : 'Fresher / Student'}
+              />
+            )}
+          </Box>
+          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
 
             <Box component="form" onSubmit={handleSaveProfile}>
               <Stack spacing={2}>

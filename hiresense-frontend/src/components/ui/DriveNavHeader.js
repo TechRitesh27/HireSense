@@ -6,23 +6,23 @@ import { getHiringDrives } from '../../api/hiringDriveApi';
 
 const SECTION_LABELS = {
   candidates: 'Candidates',
-  rounds: 'Interview Rounds',
-  operations: 'Overview & Workload',
-  rankings: 'Rankings & Decisions',
+  rounds: 'Rounds & Tests',
+  operations: 'Drive Progress',
+  rankings: 'Shortlist & Decisions',
 };
 
 const SECTION_HINTS = {
-  candidates: 'Step 1: Add or import candidates, check Resume Match %, and filter top applicants.',
-  rounds: 'Step 2: Set up tests or interview rounds, add questions, assign interviewers evenly, and send invites.',
-  operations: 'Step 3: Track overall hiring progress, pending interviews, and interviewer workload.',
-  rankings: 'Step 4: Compare scores, shortlist candidates to the next round, and record final hiring decisions.',
+  candidates: 'Import or review applicants, check Resume Match %, and filter top candidates.',
+  rounds: 'Create assessment, coding, AI, or live rounds, generate questions, and invite candidates.',
+  operations: 'Monitor hiring drive progress, pending interviews, and interviewer workload.',
+  rankings: 'Compare candidate scores, shortlist for the next round, and record final hiring decisions.',
 };
 
 /**
  * Shared Breadcrumb (with ellipsized Drive Name + Tooltip) and Drive Sub-Navigation Tabs
  * across all Hiring Drive admin pages.
  */
-function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = '', extraCrumb = '' }) {
+function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = '', extraCrumb = '', showTabs = true }) {
   const navigate = useNavigate();
   const [fetchedTitle, setFetchedTitle] = useState(driveTitle);
 
@@ -67,7 +67,7 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
           Hiring Drives
         </Link>
 
-        {hiringDriveId && (
+        {hiringDriveId && showTabs && (
           <Tooltip title={resolvedTitle} arrow>
             <Link
               component="button"
@@ -123,7 +123,7 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
         )}
       </Breadcrumbs>
 
-      {hiringDriveId && (
+      {hiringDriveId && showTabs && (
         <>
           <Tabs
             value={SECTION_LABELS[activeTab] ? activeTab : false}
@@ -131,38 +131,56 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
             variant="scrollable"
             scrollButtons="auto"
             sx={{
-              borderBottom: 1,
-              borderColor: 'divider',
+              bgcolor: '#f4f4f5',
+              borderRadius: 2,
+              p: 0.5,
+              border: '1px solid #e4e4e7',
               minHeight: 40,
-              '& .MuiTab-root': { minHeight: 40, py: 0.75, textTransform: 'none', fontWeight: 500 },
+              '& .MuiTabs-indicator': { display: 'none' },
+              '& .MuiTab-root': {
+                minHeight: 34,
+                py: 0.5,
+                px: 1.5,
+                borderRadius: 1.5,
+                textTransform: 'none',
+                fontWeight: 500,
+                fontSize: '0.825rem',
+                color: '#71717a',
+                '&.Mui-selected': {
+                  bgcolor: '#ffffff',
+                  color: '#09090b',
+                  fontWeight: 600,
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.06)',
+                },
+              },
             }}
           >
             <Tab
               value="candidates"
               icon={<People fontSize="small" />}
               iconPosition="start"
-              label="Candidates"
+              label="1. Candidates"
               onClick={() => extraCrumb && handleTabChange(null, 'candidates')}
             />
             <Tab
               value="rounds"
               icon={<MeetingRoom fontSize="small" />}
               iconPosition="start"
-              label="Interview Rounds"
+              label="2. Rounds & Tests"
               onClick={() => extraCrumb && handleTabChange(null, 'rounds')}
             />
             <Tab
               value="operations"
               icon={<Insights fontSize="small" />}
               iconPosition="start"
-              label="Overview & Workload"
+              label="3. Drive Progress"
               onClick={() => extraCrumb && handleTabChange(null, 'operations')}
             />
             <Tab
               value="rankings"
               icon={<EmojiEvents fontSize="small" />}
               iconPosition="start"
-              label="Rankings & Decisions"
+              label="4. Shortlist & Decisions"
               onClick={() => extraCrumb && handleTabChange(null, 'rankings')}
             />
           </Tabs>

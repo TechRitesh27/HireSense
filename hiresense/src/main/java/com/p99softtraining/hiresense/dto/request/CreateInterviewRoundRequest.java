@@ -53,4 +53,8 @@ public class CreateInterviewRoundRequest {
     private String aiDifficulty;
 
     private String aiTopics;
+
+    private String aiQuestionStyle;
+
+    private Boolean aiUseResumeSkills;
 }

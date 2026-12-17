@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 
 function UnauthorizedPage() {
   const navigate = useNavigate();
-  const { role } = useAuth();
+  const { role, hasAnyPermission } = useAuth();
 
   // Resolve role from context or localStorage
   const effectiveRole = role || (() => {
@@ -17,8 +17,15 @@ function UnauthorizedPage() {
 
   const handleBack = () => {
     if (effectiveRole === 'SUPER_ADMIN') navigate('/super-admin/companies');
-    else if (effectiveRole === 'COMPANY_ADMIN') navigate('/admin/hiring-drives');
+    else if (effectiveRole === 'COMPANY_ADMIN') {
+      if (hasAnyPermission(['DRIVES_VIEW', 'DRIVES_MANAGE', 'CANDIDATES_VIEW'])) navigate('/admin/hiring-drives');
+      else if (hasAnyPermission(['DOCUMENTS_VIEW', 'DOCUMENTS_MANAGE', 'DOCUMENTS_SIGN'])) navigate('/admin/documents');
+      else if (hasAnyPermission(['TEAM_MANAGE'])) navigate('/admin/team-roles');
+      else if (hasAnyPermission(['BILLING_VIEW'])) navigate('/admin/billing');
+      else navigate('/login');
+    }
     else if (effectiveRole === 'INTERVIEWER') navigate('/interviewer/assignments');
+    else if (effectiveRole === 'CANDIDATE') navigate('/candidate/dashboard');
     else navigate('/login');
   };
 

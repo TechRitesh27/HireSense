@@ -145,6 +145,11 @@ function AdminRoundsPage() {
       venueAddress: '',
       scheduledAt: '',
       instructions: '',
+      aiQuestionCount: 5,
+      aiDifficulty: 'MEDIUM',
+      aiTopics: '',
+      aiQuestionStyle: '',
+      aiUseResumeSkills: true,
     });
     setCreateOpen(true);
   };
@@ -166,6 +171,11 @@ function AdminRoundsPage() {
       venueAddress: round.venueAddress || '',
       scheduledAt: round.scheduledAt ? String(round.scheduledAt).slice(0, 16) : '',
       instructions: round.instructions || '',
+      aiQuestionCount: round.aiQuestionCount ?? 5,
+      aiDifficulty: round.aiDifficulty || 'MEDIUM',
+      aiTopics: round.aiTopics || '',
+      aiQuestionStyle: round.aiQuestionStyle || '',
+      aiUseResumeSkills: round.aiUseResumeSkills !== undefined ? Boolean(round.aiUseResumeSkills) : true,
     });
     setCreateOpen(true);
   };
@@ -799,6 +809,29 @@ function AdminRoundsPage() {
                       fullWidth
                       placeholder="e.g. Java, Spring Boot, SQL, System Design"
                       {...register('aiTopics')}
+                    />
+                  </Grid>
+                  <Grid item xs={12}>
+                    <TextField
+                      label="Question Type & Guidance (Optional)"
+                      size="small"
+                      fullWidth
+                      multiline
+                      minRows={2}
+                      placeholder="Describe clearly what kind of questions AI should ask — e.g. Ask practical debugging and API design scenarios based on their resume projects, avoid textbook definitions, include SQL query optimization."
+                      {...register('aiQuestionStyle')}
+                    />
+                  </Grid>
+                  <Grid item xs={12}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={watch('aiUseResumeSkills') ?? true}
+                          onChange={(e) => setValue('aiUseResumeSkills', e.target.checked)}
+                        />
+                      }
+                      label="Consider candidate's technical resume skills & projects during interview"
                     />
                   </Grid>
                 </Grid>

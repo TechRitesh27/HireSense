@@ -1,35 +1,46 @@
 import React, { useMemo } from 'react';
-import { WorkOutline, AccountBalanceWallet, Description, AdminPanelSettings, EmojiEvents } from '@mui/icons-material';
+import {
+  WorkOutline,
+  AccountBalanceWallet,
+  Description,
+  AdminPanelSettings,
+  EmojiEvents,
+} from '@mui/icons-material';
 import { PortalLayout } from './ui';
 import { useAuth } from '../context/AuthContext';
 
 const ALL_NAV_ITEMS = [
   {
+    section: 'Recruitment',
     label: 'Hiring Drives',
     icon: <WorkOutline fontSize="small" />,
     path: '/admin/hiring-drives',
     perms: ['DRIVES_VIEW', 'DRIVES_MANAGE', 'CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'RANKINGS_DECIDE'],
   },
   {
-    label: 'Global Talent',
+    section: 'Recruitment',
+    label: 'Talent Pool',
     icon: <EmojiEvents fontSize="small" />,
     path: '/admin/talent-leaderboard',
     perms: ['CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'DRIVES_VIEW'],
   },
   {
-    label: 'Document Studio',
+    section: 'Recruitment',
+    label: 'Offer Templates',
     icon: <Description fontSize="small" />,
     path: '/admin/documents',
     perms: ['DOCUMENTS_VIEW', 'DOCUMENTS_MANAGE', 'DOCUMENTS_SIGN'],
   },
   {
-    label: 'Team & Access',
+    section: 'Organization',
+    label: 'Team & Roles',
     icon: <AdminPanelSettings fontSize="small" />,
     path: '/admin/team-roles',
-    perms: ['TEAM_MANAGE', 'DRIVES_VIEW'],
+    perms: ['TEAM_MANAGE'],
   },
   {
-    label: 'Billing & Analytics',
+    section: 'Organization',
+    label: 'Billing & Credits',
     icon: <AccountBalanceWallet fontSize="small" />,
     path: '/admin/billing',
     perms: ['BILLING_VIEW'],

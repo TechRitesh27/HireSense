@@ -80,7 +80,10 @@ function App() {
               <Route
                 path="/admin/hiring-drives"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['DRIVES_VIEW', 'DRIVES_MANAGE', 'CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'RANKINGS_DECIDE']}
+                  >
                     <AdminHiringDrivesPage />
                   </ProtectedRoute>
                 }
@@ -88,7 +91,10 @@ function App() {
               <Route
                 path="/admin/hiring-drives/:hiringDriveId/candidates"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'DRIVES_VIEW', 'RANKINGS_DECIDE']}
+                  >
                     <AdminCandidatesPage />
                   </ProtectedRoute>
                 }
@@ -96,7 +102,10 @@ function App() {
               <Route
                 path="/admin/hiring-drives/:hiringDriveId/rankings"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['RANKINGS_DECIDE', 'DRIVES_VIEW']}
+                  >
                     <AdminRankingsPage />
                   </ProtectedRoute>
                 }
@@ -104,7 +113,10 @@ function App() {
               <Route
                 path="/admin/hiring-drives/:hiringDriveId/operations"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['DRIVES_VIEW', 'DRIVES_MANAGE', 'RANKINGS_DECIDE']}
+                  >
                     <AdminDriveOperationsPage />
                   </ProtectedRoute>
                 }
@@ -114,7 +126,10 @@ function App() {
               <Route
                 path="/admin/hiring-drives/:hiringDriveId/rounds"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['ROUNDS_MANAGE', 'DRIVES_VIEW', 'DRIVES_MANAGE']}
+                  >
                     <AdminRoundsPage />
                   </ProtectedRoute>
                 }
@@ -122,7 +137,10 @@ function App() {
               <Route
                 path="/admin/candidates/:candidateId"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'DRIVES_VIEW', 'RANKINGS_DECIDE']}
+                  >
                     <AdminCandidateDetailPage />
                   </ProtectedRoute>
                 }
@@ -130,7 +148,10 @@ function App() {
               <Route
                 path="/admin/interviewers"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['TEAM_MANAGE', 'DRIVES_MANAGE']}
+                  >
                     <AdminInterviewersPage />
                   </ProtectedRoute>
                 }
@@ -138,7 +159,10 @@ function App() {
               <Route
                 path="/admin/documents"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['DOCUMENTS_VIEW', 'DOCUMENTS_MANAGE', 'DOCUMENTS_SIGN']}
+                  >
                     <AdminDocumentsPage />
                   </ProtectedRoute>
                 }
@@ -146,7 +170,10 @@ function App() {
               <Route
                 path="/admin/talent-leaderboard"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['CANDIDATES_VIEW', 'CANDIDATES_MANAGE', 'DRIVES_VIEW']}
+                  >
                     <AdminTalentLeaderboardPage />
                   </ProtectedRoute>
                 }
@@ -154,7 +181,10 @@ function App() {
               <Route
                 path="/admin/team-roles"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['TEAM_MANAGE']}
+                  >
                     <AdminTeamRolesPage />
                   </ProtectedRoute>
                 }
@@ -162,7 +192,10 @@ function App() {
               <Route
                 path="/admin/billing"
                 element={
-                  <ProtectedRoute allowedRoles={['COMPANY_ADMIN']}>
+                  <ProtectedRoute
+                    allowedRoles={['COMPANY_ADMIN']}
+                    requiredPermissions={['BILLING_VIEW']}
+                  >
                     <AdminBillingDashboardPage />
                   </ProtectedRoute>
                 }

@@ -76,9 +76,10 @@ const theme = createTheme({
   components: {
     MuiCssBaseline: {
       styleOverrides: {
-        body: {
+        'html, body': {
           backgroundColor: tokens.bg,
           color: tokens.textPrimary,
+          overflowX: 'hidden',
         },
       },
     },
@@ -195,6 +196,9 @@ const theme = createTheme({
           border: `1px solid ${tokens.border}`,
           backgroundColor: tokens.surface,
           boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.03)',
+          maxWidth: '100%',
+          overflowX: 'auto',
+          WebkitOverflowScrolling: 'touch',
         },
       },
     },
@@ -257,6 +261,12 @@ const theme = createTheme({
           borderRadius: 12,
           border: `1px solid ${tokens.border}`,
           boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1), 0 4px 10px -6px rgb(0 0 0 / 0.1)',
+          '@media (max-width:600px)': {
+            margin: 12,
+            width: 'calc(100% - 24px)',
+            maxWidth: 'calc(100% - 24px)',
+            maxHeight: 'calc(100% - 24px)',
+          },
         },
       },
       defaultProps: {

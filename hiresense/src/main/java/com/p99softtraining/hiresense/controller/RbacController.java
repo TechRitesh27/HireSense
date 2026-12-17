@@ -63,7 +63,7 @@ public class RbacController {
     @PostMapping("/members/invite")
     public ResponseEntity<Map<String, Object>> inviteMember(@RequestBody InviteMemberRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(rbacService.inviteMember(req.getFullName(), req.getEmail(), req.getCompanyRoleId(), req.getJobTitle()));
+                .body(rbacService.inviteMember(req.getFullName(), req.getEmail(), req.getCompanyRoleId(), req.getJobTitle(), req.getBaseRole()));
     }
 
     @PutMapping("/members/{userId}/role")
@@ -71,7 +71,7 @@ public class RbacController {
             @PathVariable UUID userId,
             @RequestBody AssignRoleRequest req
     ) {
-        return ResponseEntity.ok(rbacService.assignMemberRole(userId, req.getCompanyRoleId(), req.getJobTitle()));
+        return ResponseEntity.ok(rbacService.assignMemberRole(userId, req.getCompanyRoleId(), req.getJobTitle(), req.getBaseRole()));
     }
 
     @Data
@@ -87,11 +87,13 @@ public class RbacController {
         private String email;
         private UUID companyRoleId;
         private String jobTitle;
+        private String baseRole;
     }
 
     @Data
     public static class AssignRoleRequest {
         private UUID companyRoleId;
         private String jobTitle;
+        private String baseRole;
     }
 }

@@ -9,3 +9,4 @@ export { default as DriveNavHeader } from './DriveNavHeader';
 export { default as SignaturePad } from './SignaturePad';
 export { default as ConfirmActionDialog } from './ConfirmActionDialog';
 export { default as PageLoader } from './PageLoader';
+export { DataPagination, usePagination } from './DataPagination';

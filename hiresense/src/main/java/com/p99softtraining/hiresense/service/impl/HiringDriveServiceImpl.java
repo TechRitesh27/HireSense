@@ -152,6 +152,24 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         }
 
         hiringDrive.setStatus(request.getStatus());
+        if (request.getStatus() == com.p99softtraining.hiresense.enums.HiringDriveStatus.COMPLETED
+                || request.getStatus() == com.p99softtraining.hiresense.enums.HiringDriveStatus.CANCELLED) {
+            hiringDrive.setAcceptingApplications(false);
+        }
+        return mapHiringDrive(hiringDriveRepository.save(hiringDrive));
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = CacheConfig.HIRING_DRIVES, allEntries = true)
+    public HiringDriveResponse updateAcceptingApplications(UUID hiringDriveId, boolean accepting) {
+        Company company = getCurrentUserCompany();
+        HiringDrive hiringDrive = hiringDriveRepository.findById(hiringDriveId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
+        if (!hiringDrive.getCompany().getId().equals(company.getId())) {
+            throw new ResourceNotFoundException("Hiring drive not found");
+        }
+        hiringDrive.setAcceptingApplications(accepting);
         return mapHiringDrive(hiringDriveRepository.save(hiringDrive));
     }
 
@@ -369,6 +387,7 @@ public class HiringDriveServiceImpl implements HiringDriveService {
                 .status(hiringDrive.getStatus())
                 .startDate(hiringDrive.getStartDate())
                 .endDate(hiringDrive.getEndDate())
+                .acceptingApplications(hiringDrive.isAcceptingApplications())
                 .build();
     }
 

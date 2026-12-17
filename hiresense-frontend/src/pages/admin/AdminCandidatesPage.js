@@ -14,7 +14,7 @@ import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { DriveNavHeader, PageLoader } from '../../components/ui';
+import { DriveNavHeader, PageLoader, DataPagination, usePagination } from '../../components/ui';
 import { getCandidates, createCandidate, recalculateAtsScores, uploadCandidatesExcel, importCandidatesFromUrl, bulkAtsFilter, reopenCandidate } from '../../api/candidateApi';
 import { uploadPublicResume } from '../../api/publicApi';
 import { getRounds } from '../../api/roundApi';
@@ -125,6 +125,8 @@ function AdminCandidatesPage() {
       if (!atsSortDesc) return 0;
       return (b.jdMatchScore ?? -1) - (a.jdMatchScore ?? -1);
     });
+
+  const candidatesPg = usePagination(displayedCandidates, 10);
 
   useEffect(() => { fetchCandidates(); }, [fetchCandidates]);
 
@@ -456,7 +458,7 @@ function AdminCandidatesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                displayedCandidates.map((c) => (
+                candidatesPg.pagedItems.map((c) => (
                   <TableRow key={c.id} hover>
                     <TableCell>
                       <Typography variant="body2" fontWeight={600}>{c.fullName}</Typography>
@@ -555,6 +557,13 @@ function AdminCandidatesPage() {
               )}
             </TableBody>
           </Table>
+          <DataPagination
+            count={candidatesPg.totalCount}
+            page={candidatesPg.page}
+            rowsPerPage={candidatesPg.rowsPerPage}
+            onPageChange={candidatesPg.setPage}
+            onRowsPerPageChange={candidatesPg.setRowsPerPage}
+          />
         </TableContainer>
       )}
 

@@ -67,6 +67,17 @@ public class HiringDriveController {
         );
     }
 
+    @PatchMapping("/{hiringDriveId}/applications-status")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<HiringDriveResponse> updateApplicationsStatus(
+            @PathVariable UUID hiringDriveId,
+            @RequestParam("accepting") boolean accepting
+    ) {
+        return ResponseEntity.ok(
+                hiringDriveService.updateAcceptingApplications(hiringDriveId, accepting)
+        );
+    }
+
     @GetMapping("/{hiringDriveId}/operations")
     @PreAuthorize("hasRole('COMPANY_ADMIN')")
     public ResponseEntity<DriveOperationsResponse> getDriveOperations(

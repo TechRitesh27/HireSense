@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress,
-  Divider, FormControlLabel, IconButton, LinearProgress, Stack, Switch,
+  Divider, FormControlLabel, IconButton, LinearProgress, MenuItem, Stack, Switch,
   TextField, Tooltip, Typography,
 } from '@mui/material';
 import {
@@ -16,6 +16,41 @@ import {
   finishAiInterviewEarly,
 } from '../../api/aiInterviewApi';
 
+const SpeechRec = typeof window !== 'undefined'
+  ? (window.SpeechRecognition || window.webkitSpeechRecognition)
+  : null;
+
+const FEMALE_VOICE_HINTS = [
+  'aria', 'jenny', 'sonia', 'ava', 'emma', 'libby', 'natasha', 'clara', 'neerja',
+  'heera', 'zira', 'samantha', 'karen', 'victoria', 'allison', 'moira', 'tessa',
+  'serena', 'hazel', 'susan', 'linda', 'google uk english female', 'google us english', 'female',
+];
+
+const MALE_VOICE_HINTS = [
+  'david', 'mark', 'george', 'ryan', 'guy', 'christopher', 'eric', 'steffan',
+  'daniel', 'alex', 'fred', 'ravi', 'prabhat', 'male',
+];
+
+function scoreVoiceForSmoothFemale(v) {
+  const name = (v?.name || '').toLowerCase();
+  const lang = (v?.lang || '').toLowerCase();
+  let score = 0;
+  if (lang.startsWith('en')) score += 40;
+  if (lang === 'en-us' || lang === 'en-gb' || lang === 'en-in') score += 15;
+  if (name.includes('natural') || name.includes('neural') || name.includes('online')) score += 100;
+  if (name.includes('google')) score += 35;
+  if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score += 80;
+  if (MALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 90;
+  return score;
+}
+
+function pickPreferredFemaleVoice(voices) {
+  if (!voices || voices.length === 0) return null;
+  const english = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('en'));
+  const pool = english.length > 0 ? english : voices;
+  return [...pool].sort((a, b) => scoreVoiceForSmoothFemale(b) - scoreVoiceForSmoothFemale(a))[0];
+}
+
 function CandidateAiInterviewPage() {
   const { roundId } = useParams();
   const navigate = useNavigate();
@@ -26,28 +61,66 @@ function CandidateAiInterviewPage() {
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [availableVoices, setAvailableVoices] = useState([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState('');
   const [listening, setListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
 
   const recognitionRef = useRef(null);
-  const baseAnswerRef = useRef('');
+  const listeningRef = useRef(false);
+  const restartTimerRef = useRef(null);
   const bottomRef = useRef(null);
   const lastSpokenTurnIdRef = useRef(null);
 
-  const SpeechRec = typeof window !== 'undefined'
-    ? (window.SpeechRecognition || window.webkitSpeechRecognition)
-    : null;
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return undefined;
+    const syncVoices = () => {
+      const voices = window.speechSynthesis.getVoices() || [];
+      if (voices.length === 0) return;
+      const englishVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('en'));
+      const sorted = [...(englishVoices.length > 0 ? englishVoices : voices)]
+        .sort((a, b) => scoreVoiceForSmoothFemale(b) - scoreVoiceForSmoothFemale(a));
+      setAvailableVoices(sorted);
+      setSelectedVoiceURI((prev) => {
+        if (prev && sorted.some((v) => v.voiceURI === prev)) return prev;
+        const preferred = pickPreferredFemaleVoice(sorted);
+        return preferred ? preferred.voiceURI : '';
+      });
+    };
+    syncVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
+    };
+  }, []);
 
   const speakText = useCallback((text) => {
     if (!voiceEnabled || typeof window === 'undefined' || !window.speechSynthesis || !text) return;
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 1.0;
-      window.speechSynthesis.speak(utter);
+      const cleaned = String(text).replace(/\*\*|__|`|#/g, '').replace(/\s+/g, ' ').trim();
+      if (!cleaned) return;
+      const voices = window.speechSynthesis.getVoices() || availableVoices;
+      const chosenVoice =
+        voices.find((v) => v.voiceURI === selectedVoiceURI) ||
+        pickPreferredFemaleVoice(voices);
+      const chunks = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+      const segments = chunks.length > 0 ? chunks : [cleaned];
+      segments.forEach((segment) => {
+        const utter = new SpeechSynthesisUtterance(segment);
+        if (chosenVoice) {
+          utter.voice = chosenVoice;
+          utter.lang = chosenVoice.lang;
+        }
+        utter.rate = 0.96;
+        utter.pitch = 1.03;
+        utter.volume = 1.0;
+        window.speechSynthesis.speak(utter);
+      });
     } catch {
       // ignore speech synthesis errors
     }
-  }, [voiceEnabled]);
+  }, [voiceEnabled, availableVoices, selectedVoiceURI]);
 
   const loadSession = useCallback(async () => {
     setLoading(true);
@@ -65,6 +138,10 @@ function CandidateAiInterviewPage() {
   useEffect(() => {
     loadSession();
     return () => {
+      listeningRef.current = false;
+      if (restartTimerRef.current) {
+        clearTimeout(restartTimerRef.current);
+      }
       if (typeof window !== 'undefined' && window.speechSynthesis) {
         window.speechSynthesis.cancel();
       }
@@ -90,58 +167,100 @@ function CandidateAiInterviewPage() {
     }
   }, [session, speakText]);
 
+  const mergeFinalTranscript = (prev, next) => {
+    const cleanPrev = (prev || '').trim();
+    const cleanNext = (next || '').trim();
+    if (!cleanNext) return prev;
+    if (!cleanPrev) return cleanNext;
+    if (cleanPrev.toLowerCase().endsWith(cleanNext.toLowerCase())) {
+      return cleanPrev;
+    }
+    return `${cleanPrev} ${cleanNext}`;
+  };
+
+  const startRecognitionSession = useCallback(() => {
+    if (!SpeechRec || !listeningRef.current) return;
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.continuous = false;
+    rec.interimResults = true;
+    let committedThisUtterance = false;
+
+    rec.onresult = (event) => {
+      const lastResult = event.results[event.results.length - 1];
+      const text = (lastResult?.[0]?.transcript || '').trim();
+      if (!text) return;
+
+      if (lastResult.isFinal) {
+        if (!committedThisUtterance) {
+          committedThisUtterance = true;
+          setInterimTranscript('');
+          setAnswer((prev) => mergeFinalTranscript(prev, text));
+        }
+      } else {
+        setInterimTranscript(text);
+      }
+    };
+
+    rec.onerror = (e) => {
+      if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed' || e?.error === 'audio-capture') {
+        listeningRef.current = false;
+        setListening(false);
+        setInterimTranscript('');
+      }
+    };
+
+    rec.onend = () => {
+      setInterimTranscript('');
+      if (listeningRef.current) {
+        restartTimerRef.current = setTimeout(() => {
+          startRecognitionSession();
+        }, 150);
+      } else {
+        setListening(false);
+      }
+    };
+
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+    } catch {
+      listeningRef.current = false;
+      setListening(false);
+    }
+  }, []);
+
+  const stopListening = useCallback(() => {
+    listeningRef.current = false;
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore stop errors
+    }
+    setListening(false);
+    setInterimTranscript('');
+  }, []);
+
   const toggleMic = () => {
     if (!SpeechRec) return;
     if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
+      stopListening();
       return;
     }
-    baseAnswerRef.current = answer.trim();
-    const rec = new SpeechRec();
-    rec.lang = 'en-US';
-    rec.interimResults = true;
-    rec.continuous = true;
-    rec.onresult = (event) => {
-      const finalSegments = [];
-      let interimSegment = '';
-      for (let i = 0; i < event.results.length; i++) {
-        const res = event.results[i];
-        const text = (res[0]?.transcript || '').trim();
-        if (!text) continue;
-        if (res.isFinal) {
-          const prev = finalSegments[finalSegments.length - 1];
-          if (!prev) {
-            finalSegments.push(text);
-          } else if (text.toLowerCase() === prev.toLowerCase()) {
-            // Skip exact duplicate final segment emitted by some browsers
-          } else if (text.toLowerCase().startsWith(prev.toLowerCase())) {
-            // Replace cumulative final segment if browser emitted an expanded version
-            finalSegments[finalSegments.length - 1] = text;
-          } else {
-            finalSegments.push(text);
-          }
-        } else {
-          interimSegment = text;
-        }
-      }
-      const combined = [baseAnswerRef.current, ...finalSegments, interimSegment]
-        .filter(Boolean)
-        .join(' ');
-      setAnswer(combined);
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    rec.start();
+    listeningRef.current = true;
     setListening(true);
+    setInterimTranscript('');
+    startRecognitionSession();
   };
 
   const handleSubmitAnswer = async () => {
     if (!session?.id || !answer.trim()) return;
     if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
+      stopListening();
     }
     setSubmitting(true);
     setError('');
@@ -149,7 +268,6 @@ function CandidateAiInterviewPage() {
       const res = await submitAiInterviewAnswer(session.id, answer.trim());
       setSession(res.data);
       setAnswer('');
-      baseAnswerRef.current = '';
     } catch (err) {
       setError(err.response?.data?.message || err.response?.data || 'Failed to submit answer.');
     } finally {
@@ -197,6 +315,21 @@ function CandidateAiInterviewPage() {
               control={<Switch size="small" checked={voiceEnabled} onChange={(e) => setVoiceEnabled(e.target.checked)} />}
               label={<Typography variant="caption">AI Voice</Typography>}
             />
+            {voiceEnabled && availableVoices.length > 0 && (
+              <TextField
+                select
+                size="small"
+                value={selectedVoiceURI}
+                onChange={(e) => setSelectedVoiceURI(e.target.value)}
+                sx={{ minWidth: 165, '& .MuiInputBase-input': { py: 0.5, fontSize: '0.75rem' } }}
+              >
+                {availableVoices.slice(0, 12).map((v) => (
+                  <MenuItem key={v.voiceURI} value={v.voiceURI} sx={{ fontSize: '0.78rem' }}>
+                    {v.name.replace(/Microsoft |Google |Online \(Natural\) - /g, '')}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             {session && !isCompleted && (
               <Chip
                 label={`Question ${session.currentQuestionIndex} of ${session.totalQuestions}`}
@@ -310,6 +443,11 @@ function CandidateAiInterviewPage() {
                       onChange={(e) => setAnswer(e.target.value)}
                       disabled={submitting}
                     />
+                    {listening && (
+                      <Typography variant="caption" color="primary" sx={{ display: 'block', px: 0.5 }}>
+                        {interimTranscript ? `Hearing: "${interimTranscript}"` : 'Microphone active — listening...'}
+                      </Typography>
+                    )}
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                         {SpeechRec && (

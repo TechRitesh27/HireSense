@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, Card, CardContent, CardHeader, Chip,
-  Dialog, DialogActions, DialogContent, DialogTitle, Divider, Grid, MenuItem,
-  Stack, Step, StepLabel, Stepper, TextField, Typography,
+  Alert, Box, Button, Card, CardContent, CardHeader, Checkbox, Chip,
+  Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, Grid, IconButton, MenuItem,
+  Stack, Step, StepLabel, Stepper, TextField, Tooltip, Typography,
 } from '@mui/material';
 import {
-  Add, AutoAwesome, CheckCircle, Download, Draw, VerifiedUser, WarningAmber,
+  Add, AutoAwesome, CheckCircle, DeleteOutline, Download, Draw, VerifiedUser, WarningAmber,
 } from '@mui/icons-material';
 import { SignaturePad, ConfirmActionDialog, PageLoader } from '../ui';
 import { useAuth } from '../../context/AuthContext';
@@ -22,7 +22,26 @@ import {
   initiateAdminBgv,
   getAdminBgvCase,
   reviewAdminBgvCheck,
+  addAdminBgvCheck,
+  removeAdminBgvCheck,
 } from '../../api/bgvApi';
+
+const DEFAULT_BGV_CHECKS = [
+  { checkType: 'IDENTITY_KYC', label: 'Identity & KYC (Government ID / PAN / Passport)', enabled: true },
+  { checkType: 'EDUCATION', label: 'Academic Verification (Degree & Final Marksheets)', enabled: true },
+  { checkType: 'EMPLOYMENT_HISTORY', label: 'Previous Employment (Offer/Relieving Letter & HR Contact)', enabled: true },
+  { checkType: 'ADDRESS_VERIFICATION', label: 'Current Address Proof', enabled: true },
+  { checkType: 'CRIMINAL_COURT_CHECK', label: 'Criminal & Court Record Check', enabled: false },
+];
+
+const BGV_CHECK_TYPES = [
+  { value: 'IDENTITY_KYC', label: 'Identity & KYC' },
+  { value: 'EDUCATION', label: 'Education Verification' },
+  { value: 'EMPLOYMENT_HISTORY', label: 'Employment History' },
+  { value: 'ADDRESS_VERIFICATION', label: 'Address Verification' },
+  { value: 'CRIMINAL_COURT_CHECK', label: 'Criminal / Court Check' },
+  { value: 'CUSTOM', label: 'Custom Check' },
+];
 
 const DOC_STATUS_COLOR = {
   DRAFT: 'default',
@@ -47,7 +66,7 @@ const BGV_STATUS_COLOR = {
 
 const DOC_STEPS = ['Template & Terms', 'AI Draft & Review', 'Company Sign & Send'];
 
-function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
+function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode = 'all' }) {
   const { user, hasPermission } = useAuth();
   const canSign = hasPermission('DOCUMENTS_SIGN');
   const [templates, setTemplates] = useState([]);
@@ -83,10 +102,17 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
   const [signTargetDoc, setSignTargetDoc] = useState(null);
   const [signatureData, setSignatureData] = useState('');
 
-  // BGV review state
+  // BGV review & customization state
   const [bgvBusy, setBgvBusy] = useState(false);
   const [reviewDialog, setReviewDialog] = useState({ open: false, check: null, status: 'VERIFIED', notes: '' });
   const [confirmBgvWarnOpen, setConfirmBgvWarnOpen] = useState(false);
+  const [bgvConfigOpen, setBgvConfigOpen] = useState(false);
+  const [bgvDraftChecks, setBgvDraftChecks] = useState(() => DEFAULT_BGV_CHECKS.map((c) => ({ ...c })));
+  const [bgvSendEmail, setBgvSendEmail] = useState(true);
+  const [customCheckInput, setCustomCheckInput] = useState('');
+  const [addCheckOpen, setAddCheckOpen] = useState(false);
+  const [newCheckType, setNewCheckType] = useState('CUSTOM');
+  const [newCheckLabel, setNewCheckLabel] = useState('');
 
   const loadAll = useCallback(async () => {
     if (!hiringDriveId || !candidateId) return;
@@ -219,15 +245,71 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
     }
   };
 
+  const handleOpenInitiateBgv = () => {
+    setBgvDraftChecks(DEFAULT_BGV_CHECKS.map((c) => ({ ...c })));
+    setBgvSendEmail(true);
+    setCustomCheckInput('');
+    setBgvConfigOpen(true);
+  };
+
+  const handleAddDraftCustomCheck = () => {
+    const trimmed = customCheckInput.trim();
+    if (!trimmed) return;
+    setBgvDraftChecks((prev) => [...prev, { checkType: 'CUSTOM', label: trimmed, enabled: true }]);
+    setCustomCheckInput('');
+  };
+
   const handleInitiateBgv = async () => {
+    const selectedChecks = bgvDraftChecks
+      .filter((c) => c.enabled && c.label.trim())
+      .map((c) => ({ checkType: c.checkType, label: c.label.trim() }));
+    if (selectedChecks.length === 0) {
+      setError('Select or add at least one BGV check.');
+      return;
+    }
     setBgvBusy(true);
     setError('');
     try {
-      const res = await initiateAdminBgv(hiringDriveId, candidateId, true);
+      const res = await initiateAdminBgv(hiringDriveId, candidateId, bgvSendEmail, selectedChecks);
       setBgvCase(res.data);
-      setSuccess('Background Verification (BGV) initiated and candidate notified.');
+      setBgvConfigOpen(false);
+      setSuccess('Background Verification (BGV) initiated with your customized checklist.');
     } catch (err) {
       setError(err.response?.data?.message || err.response?.data || 'Failed to initiate BGV.');
+    } finally {
+      setBgvBusy(false);
+    }
+  };
+
+  const handleAddCheckToActiveBgv = async () => {
+    if (!newCheckLabel.trim()) return;
+    setBgvBusy(true);
+    setError('');
+    try {
+      const res = await addAdminBgvCheck(hiringDriveId, candidateId, {
+        checkType: newCheckType,
+        label: newCheckLabel.trim(),
+      });
+      setBgvCase(res.data);
+      setNewCheckLabel('');
+      setAddCheckOpen(false);
+      setSuccess('Added custom BGV check.');
+    } catch (err) {
+      setError(err.response?.data?.message || err.response?.data || 'Failed to add BGV check.');
+    } finally {
+      setBgvBusy(false);
+    }
+  };
+
+  const handleRemoveCheck = async (checkId) => {
+    setBgvBusy(true);
+    setError('');
+    try {
+      const res = await removeAdminBgvCheck(hiringDriveId, checkId);
+      setBgvCase(res.data);
+      setSuccess('Removed BGV check.');
+    } catch (err) {
+      setError(err.response?.data?.message || err.response?.data || 'Failed to remove BGV check.');
     } finally {
       setBgvBusy(false);
     }
@@ -270,6 +352,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
       {success && <Alert severity="success" onClose={() => setSuccess('')}>{success}</Alert>}
 
       {/* ── Offers & Hiring Documents ── */}
+      {mode !== 'bgv' && (
       <Card variant="outlined">
         <CardHeader
           title="Offers, Joining Letters & Onboarding Documents"
@@ -356,8 +439,10 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* ── Background Verification (BGV) ── */}
+      {mode !== 'documents' && (
       <Card variant="outlined">
         <CardHeader
           title="Background Verification (BGV)"
@@ -365,21 +450,35 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
           titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
           action={
             bgvCase ? (
-              <Chip
-                label={bgvCase.status.replace(/_/g, ' ')}
-                color={BGV_STATUS_COLOR[bgvCase.status] || 'default'}
-                size="small"
-                sx={{ mr: 1, mt: 0.5 }}
-              />
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mr: 1, mt: 0.5 }}>
+                <Chip
+                  label={bgvCase.status.replace(/_/g, ' ')}
+                  color={BGV_STATUS_COLOR[bgvCase.status] || 'default'}
+                  size="small"
+                />
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<Add fontSize="small" />}
+                  disabled={bgvBusy}
+                  onClick={() => {
+                    setNewCheckType('CUSTOM');
+                    setNewCheckLabel('');
+                    setAddCheckOpen(true);
+                  }}
+                >
+                  Add Check
+                </Button>
+              </Stack>
             ) : (
               <Button
                 size="small"
                 variant="outlined"
                 startIcon={<VerifiedUser fontSize="small" />}
                 disabled={bgvBusy}
-                onClick={handleInitiateBgv}
+                onClick={handleOpenInitiateBgv}
               >
-                {bgvBusy ? 'Starting...' : 'Initiate BGV'}
+                {bgvBusy ? 'Starting...' : 'Configure & Initiate BGV'}
               </Button>
             )
           }
@@ -448,6 +547,16 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
                     >
                       Review
                     </Button>
+                    <Tooltip title="Remove this check">
+                      <IconButton
+                        size="small"
+                        color="error"
+                        disabled={bgvBusy}
+                        onClick={() => handleRemoveCheck(ch.id)}
+                      >
+                        <DeleteOutline fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
                   </Box>
                 </Box>
               ))}
@@ -455,6 +564,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* 3-Step Document Builder Dialog */}
       <Dialog
@@ -745,6 +855,95 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName }) {
         }}
         onClose={() => setConfirmBgvWarnOpen(false)}
       />
+
+      {/* Configure & Initiate BGV Dialog */}
+      <Dialog open={bgvConfigOpen} onClose={() => !bgvBusy && setBgvConfigOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Configure Background Verification — {candidateName}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            <Typography variant="body2" color="text.secondary">
+              Select which checks to include, customize their descriptions, or add company-specific checks.
+            </Typography>
+            {bgvDraftChecks.map((item, idx) => (
+              <Box key={idx} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Checkbox
+                  size="small"
+                  checked={item.enabled}
+                  onChange={(e) => setBgvDraftChecks((prev) => prev.map((c, i) => i === idx ? { ...c, enabled: e.target.checked } : c))}
+                />
+                <TextField
+                  size="small"
+                  fullWidth
+                  value={item.label}
+                  disabled={!item.enabled}
+                  onChange={(e) => setBgvDraftChecks((prev) => prev.map((c, i) => i === idx ? { ...c, label: e.target.value } : c))}
+                />
+              </Box>
+            ))}
+            <Divider sx={{ my: 0.5 }} />
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <TextField
+                size="small"
+                fullWidth
+                label="Add Custom Check"
+                placeholder="e.g. Reference Check (2 Former Managers)"
+                value={customCheckInput}
+                onChange={(e) => setCustomCheckInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddDraftCustomCheck(); } }}
+              />
+              <Button variant="outlined" onClick={handleAddDraftCustomCheck} disabled={!customCheckInput.trim()}>
+                Add
+              </Button>
+            </Box>
+            <FormControlLabel
+              control={<Checkbox size="small" checked={bgvSendEmail} onChange={(e) => setBgvSendEmail(e.target.checked)} />}
+              label="Send BGV initiation email to candidate"
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBgvConfigOpen(false)} disabled={bgvBusy}>Cancel</Button>
+          <Button variant="contained" onClick={handleInitiateBgv} disabled={bgvBusy}>
+            {bgvBusy ? 'Initiating...' : 'Initiate BGV'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Add Check to Active BGV Dialog */}
+      <Dialog open={addCheckOpen} onClose={() => !bgvBusy && setAddCheckOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Add Verification Check</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ mt: 0.5 }}>
+            <TextField
+              select
+              label="Check Type"
+              size="small"
+              fullWidth
+              value={newCheckType}
+              onChange={(e) => setNewCheckType(e.target.value)}
+            >
+              {BGV_CHECK_TYPES.map((t) => (
+                <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label="Check Description / Requirement"
+              size="small"
+              fullWidth
+              required
+              placeholder="e.g. Criminal Court Verification or Manager Reference"
+              value={newCheckLabel}
+              onChange={(e) => setNewCheckLabel(e.target.value)}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAddCheckOpen(false)} disabled={bgvBusy}>Cancel</Button>
+          <Button variant="contained" onClick={handleAddCheckToActiveBgv} disabled={bgvBusy || !newCheckLabel.trim()}>
+            {bgvBusy ? 'Adding...' : 'Add Check'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 }

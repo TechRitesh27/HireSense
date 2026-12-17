@@ -82,6 +82,12 @@ public class InterviewRound extends BaseEntity {
     @Column(name = "ai_topics", columnDefinition = "TEXT")
     private String aiTopics;
 
+    @Column(name = "ai_question_style", columnDefinition = "TEXT")
+    private String aiQuestionStyle;
+
+    @Column(name = "ai_use_resume_skills", nullable = false)
+    private boolean aiUseResumeSkills = true;
+
     @Column(nullable = false)
     private boolean deleted = false;
 

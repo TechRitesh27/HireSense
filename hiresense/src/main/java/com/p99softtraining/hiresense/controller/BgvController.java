@@ -1,6 +1,7 @@
 package com.p99softtraining.hiresense.controller;
 
 import com.p99softtraining.hiresense.enums.BgvCheckStatus;
+import com.p99softtraining.hiresense.enums.BgvCheckType;
 import com.p99softtraining.hiresense.service.BgvService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -24,9 +25,34 @@ public class BgvController {
     public ResponseEntity<Map<String, Object>> initiateBgv(
             @PathVariable UUID hiringDriveId,
             @PathVariable UUID candidateId,
-            @RequestParam(defaultValue = "true") boolean sendEmail
+            @RequestParam(defaultValue = "true") boolean sendEmail,
+            @RequestBody(required = false) InitiateBgvRequest req
     ) {
-        return ResponseEntity.ok(bgvService.initiateBgvForDrive(hiringDriveId, candidateId, sendEmail));
+        return ResponseEntity.ok(bgvService.initiateBgvForDrive(
+                hiringDriveId,
+                candidateId,
+                sendEmail,
+                req != null ? req.getChecks() : null
+        ));
+    }
+
+    @PostMapping("/hiring-drives/{hiringDriveId}/candidates/{candidateId}/bgv/checks")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Map<String, Object>> addCheck(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID candidateId,
+            @RequestBody AddCheckRequest req
+    ) {
+        return ResponseEntity.ok(bgvService.addCheckToCase(hiringDriveId, candidateId, req.getCheckType(), req.getLabel()));
+    }
+
+    @DeleteMapping("/hiring-drives/{hiringDriveId}/bgv/checks/{checkId}")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<Map<String, Object>> removeCheck(
+            @PathVariable UUID hiringDriveId,
+            @PathVariable UUID checkId
+    ) {
+        return ResponseEntity.ok(bgvService.removeCheckFromCase(hiringDriveId, checkId));
     }
 
     @GetMapping("/hiring-drives/{hiringDriveId}/candidates/{candidateId}/bgv")
@@ -62,6 +88,17 @@ public class BgvController {
             @RequestBody SubmitCheckRequest req
     ) {
         return ResponseEntity.ok(bgvService.submitCandidateCheck(checkId, req.getEvidenceUrl(), req.getCandidateNotes()));
+    }
+
+    @Data
+    public static class InitiateBgvRequest {
+        private List<BgvService.BgvCheckInput> checks;
+    }
+
+    @Data
+    public static class AddCheckRequest {
+        private BgvCheckType checkType;
+        private String label;
     }
 
     @Data

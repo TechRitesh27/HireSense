@@ -8,12 +8,13 @@ import {
 import { Add } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import AdminLayout from '../../components/AdminLayout';
-import { PageLoader } from '../../components/ui';
+import { PageLoader, DataPagination, usePagination } from '../../components/ui';
 import { getInterviewers, createInterviewer } from '../../api/userApi';
 
 function AdminInterviewersPage() {
   const [interviewers, setInterviewers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const interviewersPg = usePagination(interviewers, 10);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -87,7 +88,7 @@ function AdminInterviewersPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                interviewers.map((iv) => (
+                interviewersPg.pagedItems.map((iv) => (
                   <TableRow key={iv.id} hover>
                     <TableCell>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -116,6 +117,13 @@ function AdminInterviewersPage() {
               )}
             </TableBody>
           </Table>
+          <DataPagination
+            count={interviewersPg.totalCount}
+            page={interviewersPg.page}
+            rowsPerPage={interviewersPg.rowsPerPage}
+            onPageChange={interviewersPg.setPage}
+            onRowsPerPageChange={interviewersPg.setRowsPerPage}
+          />
         </TableContainer>
       )}
 

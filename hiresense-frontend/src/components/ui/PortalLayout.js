@@ -26,9 +26,12 @@ import {
   Stack,
   Alert,
   CircularProgress,
+  Tooltip,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
+  MenuOpen,
+  ChevronLeft,
   LogoutOutlined,
   PersonOutline,
 } from '@mui/icons-material';
@@ -57,7 +60,31 @@ function PortalLayout({
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem('hireflow_sidebar_open');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [anchorEl, setAnchorEl] = useState(null);
+
+  const toggleSidebar = () => {
+    if (isMobile) {
+      setMobileOpen((prev) => !prev);
+      return;
+    }
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('hireflow_sidebar_open', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
@@ -164,84 +191,109 @@ function PortalLayout({
         >
           {brandIcon || 'HF'}
         </Box>
-        <Box sx={{ minWidth: 0 }}>
+        <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography
             variant="subtitle1"
+            noWrap
             sx={{ fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.02em' }}
           >
             HireFlow
           </Typography>
           <Typography
             variant="caption"
+            noWrap
             sx={{ color: tokens.textSecondary, display: 'block', lineHeight: 1.2 }}
           >
             {portalLabel}
           </Typography>
         </Box>
+        <Tooltip title="Close sidebar">
+          <IconButton
+            size="small"
+            onClick={toggleSidebar}
+            aria-label="close sidebar"
+            sx={{ color: tokens.textSecondary, '&:hover': { bgcolor: tokens.muted, color: tokens.textPrimary } }}
+          >
+            <ChevronLeft fontSize="small" />
+          </IconButton>
+        </Tooltip>
       </Box>
 
       {/* Navigation */}
-      <Box sx={{ px: 1.5, pt: 2, pb: 1 }}>
-        <Typography
-          variant="caption"
-          sx={{
-            px: 1.25,
-            fontSize: '0.6875rem',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.06em',
-            color: tokens.textSecondary,
-          }}
-        >
-          Workspace
-        </Typography>
+      <Box sx={{ flex: 1, overflowY: 'auto', px: 1.5, pt: 1.5 }}>
+        {Object.entries(
+          navItems.reduce((groups, item) => {
+            const sec = item.section || 'Workspace';
+            if (!groups[sec]) groups[sec] = [];
+            groups[sec].push(item);
+            return groups;
+          }, {})
+        ).map(([sectionName, sectionItems]) => (
+          <Box key={sectionName} sx={{ mb: 2 }}>
+            <Typography
+              variant="caption"
+              sx={{
+                px: 1.25,
+                pb: 0.75,
+                display: 'block',
+                fontSize: '0.6875rem',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                letterSpacing: '0.06em',
+                color: tokens.textSecondary,
+              }}
+            >
+              {sectionName}
+            </Typography>
+            <List sx={{ p: 0 }}>
+              {sectionItems.map((item) => {
+                const active = location.pathname.startsWith(item.path);
+                return (
+                  <ListItem key={item.path} disablePadding sx={{ mb: 0.4 }}>
+                    <ListItemButton
+                      selected={active}
+                      onClick={() => {
+                        navigate(item.path);
+                        setMobileOpen(false);
+                      }}
+                      sx={{
+                        borderRadius: '8px',
+                        py: 0.85,
+                        px: 1.25,
+                        borderLeft: active ? `3px solid ${tokens.accent}` : '3px solid transparent',
+                        color: active ? tokens.textPrimary : tokens.textSecondary,
+                        bgcolor: active ? tokens.muted : 'transparent',
+                        '& .MuiListItemIcon-root': {
+                          color: active ? tokens.accent : tokens.textSecondary,
+                          minWidth: 32,
+                        },
+                        '& .MuiListItemText-primary': {
+                          fontSize: '0.875rem',
+                          fontWeight: active ? 600 : 500,
+                        },
+                        '&.Mui-selected': {
+                          bgcolor: tokens.muted,
+                          color: tokens.textPrimary,
+                          '&:hover': {
+                            bgcolor: '#e4e4e7',
+                          },
+                        },
+                        '&:hover': {
+                          bgcolor: tokens.muted,
+                          color: tokens.textPrimary,
+                        },
+                      }}
+                    >
+                      <ListItemIcon>{item.icon}</ListItemIcon>
+                      <ListItemText primary={item.label} />
+                    </ListItemButton>
+                  </ListItem>
+                );
+              })}
+            </List>
+          </Box>
+        ))}
       </Box>
-
-      <List sx={{ flex: 1, px: 1.5, pt: 0 }}>
-        {navItems.map((item) => {
-          const active = location.pathname.startsWith(item.path);
-          return (
-            <ListItem key={item.path} disablePadding sx={{ mb: 0.5 }}>
-              <ListItemButton
-                selected={active}
-                onClick={() => {
-                  navigate(item.path);
-                  setMobileOpen(false);
-                }}
-                sx={{
-                  borderRadius: '8px',
-                  py: 0.9,
-                  px: 1.25,
-                  color: active ? tokens.textPrimary : tokens.textSecondary,
-                  bgcolor: active ? tokens.muted : 'transparent',
-                  '& .MuiListItemIcon-root': {
-                    color: active ? tokens.textPrimary : tokens.textSecondary,
-                    minWidth: 32,
-                  },
-                  '& .MuiListItemText-primary': {
-                    fontSize: '0.875rem',
-                    fontWeight: active ? 600 : 500,
-                  },
-                  '&.Mui-selected': {
-                    bgcolor: tokens.muted,
-                    color: tokens.textPrimary,
-                    '&:hover': {
-                      bgcolor: '#e4e4e7',
-                    },
-                  },
-                  '&:hover': {
-                    bgcolor: tokens.muted,
-                    color: tokens.textPrimary,
-                  },
-                }}
-              >
-                <ListItemIcon>{item.icon}</ListItemIcon>
-                <ListItemText primary={item.label} />
-              </ListItemButton>
-            </ListItem>
-          );
-        })}
-      </List>
 
       {/* Footer user pill */}
       <Box
@@ -291,14 +343,25 @@ function PortalLayout({
       {!isMobile && (
         <Drawer
           variant="permanent"
+          open={sidebarOpen}
           sx={{
-            width: DRAWER_WIDTH,
+            width: sidebarOpen ? DRAWER_WIDTH : 0,
             flexShrink: 0,
+            whiteSpace: 'nowrap',
+            transition: theme.transitions.create('width', {
+              easing: theme.transitions.easing.sharp,
+              duration: 220,
+            }),
             '& .MuiDrawer-paper': {
-              width: DRAWER_WIDTH,
+              width: sidebarOpen ? DRAWER_WIDTH : 0,
+              overflowX: 'hidden',
               boxSizing: 'border-box',
-              borderRight: `1px solid ${tokens.border}`,
+              borderRight: sidebarOpen ? `1px solid ${tokens.border}` : 'none',
               bgcolor: tokens.surface,
+              transition: theme.transitions.create('width', {
+                easing: theme.transitions.easing.sharp,
+                duration: 220,
+              }),
             },
           }}
         >
@@ -333,12 +396,31 @@ function PortalLayout({
             borderBottom: `1px solid ${tokens.border}`,
           }}
         >
-          <Toolbar sx={{ minHeight: '56px !important', px: { xs: 2, sm: 3 } }}>
-            {isMobile && (
-              <IconButton edge="start" onClick={() => setMobileOpen(true)} sx={{ mr: 1 }}>
-                <MenuIcon fontSize="small" />
+          <Toolbar sx={{ minHeight: '56px !important', px: { xs: 1.5, sm: 3 }, gap: 1 }}>
+            <Tooltip title={(isMobile ? mobileOpen : sidebarOpen) ? 'Close sidebar' : 'Open sidebar'}>
+              <IconButton
+                edge="start"
+                onClick={toggleSidebar}
+                aria-label="toggle sidebar"
+                size="small"
+                sx={{
+                  border: `1px solid ${tokens.border}`,
+                  borderRadius: '8px',
+                  p: 0.7,
+                  color: tokens.textSecondary,
+                  '&:hover': { bgcolor: tokens.muted, color: tokens.textPrimary },
+                }}
+              >
+                {(isMobile ? mobileOpen : sidebarOpen) ? <MenuOpen fontSize="small" /> : <MenuIcon fontSize="small" />}
               </IconButton>
-            )}
+            </Tooltip>
+            <Typography
+              variant="body2"
+              noWrap
+              sx={{ fontWeight: 600, color: tokens.textPrimary, letterSpacing: '-0.01em' }}
+            >
+              {navItems.find((i) => location.pathname.startsWith(i.path))?.label || portalLabel}
+            </Typography>
             <Box sx={{ flex: 1 }} />
             <IconButton
               aria-label="logout"
@@ -399,9 +481,11 @@ function PortalLayout({
           component="main"
           sx={{
             flex: 1,
-            p: { xs: 2, sm: 3, md: 4 },
+            p: { xs: 1.5, sm: 3, md: 4 },
             maxWidth: 1360,
             width: '100%',
+            minWidth: 0,
+            overflowX: 'hidden',
             mx: 'auto',
           }}
         >

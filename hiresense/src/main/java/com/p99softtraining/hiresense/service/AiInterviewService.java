@@ -70,12 +70,8 @@ public class AiInterviewService {
             return toSessionMap(session);
         }
 
-        String resumeSkills = profileRepository.findByCandidateId(candidate.getId())
-                .map(CandidateProfile::getPrimarySkills)
-                .orElse("");
-        String topics = (round.getAiTopics() != null && !round.getAiTopics().isBlank())
-                ? round.getAiTopics()
-                : drive.getRequiredSkills();
+        String resumeContext = round.isAiUseResumeSkills() ? buildResumeContext(candidate) : "";
+        String topics = resolveTopics(round, drive, candidate);
 
         AiInterviewSession newSession = new AiInterviewSession();
         newSession.setHiringDrive(drive);
@@ -92,8 +88,9 @@ public class AiInterviewService {
                 drive.getJobDescription(),
                 topics,
                 round.getAiDifficulty(),
+                round.getAiQuestionStyle(),
                 candidate.getFullName(),
-                resumeSkills
+                resumeContext
         );
 
         AiInterviewTurn firstTurn = new AiInterviewTurn();
@@ -136,21 +133,28 @@ public class AiInterviewService {
 
         InterviewRound round = session.getInterviewRound();
         HiringDrive drive = session.getHiringDrive();
-        String topics = (round.getAiTopics() != null && !round.getAiTopics().isBlank())
-                ? round.getAiTopics()
-                : drive.getRequiredSkills();
+        String resumeContext = round.isAiUseResumeSkills() ? buildResumeContext(session.getCandidate()) : "";
+        String topics = resolveTopics(round, drive, session.getCandidate());
         boolean canFollowUp = !session.isFollowupUsedForCurrent() && !currentTurn.isFollowup();
         boolean isLastCore = session.getCurrentQuestionIndex() >= session.getTotalQuestions();
 
         List<String> asked = turns.stream().map(AiInterviewTurn::getQuestionText).toList();
+        List<String> coveredSkills = turns.stream()
+                .map(AiInterviewTurn::getSkill)
+                .filter(s -> s != null && !s.isBlank())
+                .toList();
         AiInterviewerEngineService.TurnEvaluation eval = engineService.evaluateAndRespond(
                 drive.getTitle(),
+                drive.getJobDescription(),
                 topics,
                 round.getAiDifficulty(),
+                round.getAiQuestionStyle(),
+                resumeContext,
                 currentTurn.getQuestionText(),
                 currentTurn.getSkill(),
                 answer.trim(),
                 asked,
+                coveredSkills,
                 canFollowUp,
                 isLastCore
         );
@@ -299,5 +303,51 @@ public class AiInterviewService {
             return tm;
         }).toList());
         return m;
+    }
+
+    private String resolveTopics(InterviewRound round, HiringDrive drive, Candidate candidate) {
+        StringBuilder combined = new StringBuilder();
+        if (round.getAiTopics() != null && !round.getAiTopics().isBlank()) {
+            combined.append(round.getAiTopics().trim());
+        } else if (drive.getRequiredSkills() != null && !drive.getRequiredSkills().isBlank()) {
+            combined.append(drive.getRequiredSkills().trim());
+        }
+        if (round.isAiUseResumeSkills() && candidate != null) {
+            profileRepository.findByCandidateId(candidate.getId())
+                    .map(CandidateProfile::getPrimarySkills)
+                    .filter(s -> s != null && !s.isBlank())
+                    .ifPresent(resumeSkills -> {
+                        if (!combined.isEmpty()) combined.append(", ");
+                        combined.append(resumeSkills.trim());
+                    });
+        }
+        return combined.toString();
+    }
+
+    private String buildResumeContext(Candidate candidate) {
+        return profileRepository.findByCandidateId(candidate.getId())
+                .map(profile -> {
+                    StringBuilder sb = new StringBuilder();
+                    if (profile.getPrimarySkills() != null && !profile.getPrimarySkills().isBlank()) {
+                        sb.append("Skills: ").append(profile.getPrimarySkills());
+                    }
+                    if (profile.getSecondarySkills() != null && !profile.getSecondarySkills().isBlank()) {
+                        if (!sb.isEmpty()) sb.append(" | ");
+                        sb.append("Secondary: ").append(profile.getSecondarySkills());
+                    }
+                    if (profile.getProjects() != null && !profile.getProjects().isEmpty()) {
+                        String projNames = profile.getProjects().stream()
+                                .limit(3)
+                                .map(p -> p.getProjectName() + (p.getTechStack() != null ? " (" + p.getTechStack() + ")" : ""))
+                                .reduce((a, b) -> a + ", " + b)
+                                .orElse("");
+                        if (!projNames.isBlank()) {
+                            if (!sb.isEmpty()) sb.append(" | ");
+                            sb.append("Projects: ").append(projNames);
+                        }
+                    }
+                    return sb.toString();
+                })
+                .orElse("");
     }
 }

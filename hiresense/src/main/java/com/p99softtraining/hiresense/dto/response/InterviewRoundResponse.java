@@ -35,4 +35,6 @@ public class InterviewRoundResponse {
     private Integer aiQuestionCount;
     private String aiDifficulty;
     private String aiTopics;
+    private String aiQuestionStyle;
+    private boolean aiUseResumeSkills;
 }

@@ -7,7 +7,7 @@ import {
 } from '@mui/material';
 import { EmojiEvents, PersonAdd, Refresh, Search, WorkspacePremium } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
-import { PageLoader } from '../../components/ui';
+import { PageLoader, DataPagination, usePagination } from '../../components/ui';
 import { getGlobalTalentLeaderboard } from '../../api/reputationApi';
 import { getHiringDrives } from '../../api/hiringDriveApi';
 import { createCandidate } from '../../api/candidateApi';
@@ -19,6 +19,7 @@ function AdminTalentLeaderboardPage() {
   const [candidates, setCandidates] = useState([]);
   const [drives, setDrives] = useState([]);
   const [loading, setLoading] = useState(true);
+  const leaderboardPg = usePagination(candidates, 10);
   const [search, setSearch] = useState('');
   const [minPoints, setMinPoints] = useState('0');
   const [error, setError] = useState('');
@@ -149,7 +150,7 @@ function AdminTalentLeaderboardPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {candidates.map((c) => {
+              {leaderboardPg.pagedItems.map((c) => {
                 const medalColor = c.rank <= 3 ? MEDAL_COLORS[c.rank - 1] : null;
                 return (
                   <TableRow key={c.email}>
@@ -231,6 +232,13 @@ function AdminTalentLeaderboardPage() {
               })}
             </TableBody>
           </Table>
+          <DataPagination
+            count={leaderboardPg.totalCount}
+            page={leaderboardPg.page}
+            rowsPerPage={leaderboardPg.rowsPerPage}
+            onPageChange={leaderboardPg.setPage}
+            onRowsPerPageChange={leaderboardPg.setRowsPerPage}
+          />
         </TableContainer>
       )}
 

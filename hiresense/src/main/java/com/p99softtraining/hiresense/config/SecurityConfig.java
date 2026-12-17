@@ -1,5 +1,6 @@
 package com.p99softtraining.hiresense.config;
 
+import com.p99softtraining.hiresense.security.ApiRateLimitFilter;
 import com.p99softtraining.hiresense.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -23,6 +24,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final ApiRateLimitFilter apiRateLimitFilter;
     private final CorsConfigurationSource corsConfigurationSource;
     // Temporarily disabled for Google OAuth
     // private final com.p99softtraining.hiresense.security.CustomOAuth2UserService customOAuth2UserService;
@@ -74,6 +76,10 @@ public class SecurityConfig {
                 .addFilterBefore(
                         jwtAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class
+                )
+                .addFilterAfter(
+                        apiRateLimitFilter,
+                        JwtAuthenticationFilter.class
                 );
 
         return httpSecurity.build();

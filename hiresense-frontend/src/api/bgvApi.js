@@ -1,7 +1,16 @@
 import axiosInstance from './axiosInstance';
 
-export const initiateAdminBgv = (hiringDriveId, candidateId, sendEmail = true) =>
-  axiosInstance.post(`/hiring-drives/${hiringDriveId}/candidates/${candidateId}/bgv/initiate?sendEmail=${sendEmail}`);
+export const initiateAdminBgv = (hiringDriveId, candidateId, sendEmail = true, checks = null) =>
+  axiosInstance.post(
+    `/hiring-drives/${hiringDriveId}/candidates/${candidateId}/bgv/initiate?sendEmail=${sendEmail}`,
+    checks ? { checks } : {}
+  );
+
+export const addAdminBgvCheck = (hiringDriveId, candidateId, data) =>
+  axiosInstance.post(`/hiring-drives/${hiringDriveId}/candidates/${candidateId}/bgv/checks`, data);
+
+export const removeAdminBgvCheck = (hiringDriveId, checkId) =>
+  axiosInstance.delete(`/hiring-drives/${hiringDriveId}/bgv/checks/${checkId}`);
 
 export const getAdminBgvCase = (hiringDriveId, candidateId) =>
   axiosInstance.get(`/hiring-drives/${hiringDriveId}/candidates/${candidateId}/bgv`);

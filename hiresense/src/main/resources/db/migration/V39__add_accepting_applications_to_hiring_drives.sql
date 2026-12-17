@@ -1,0 +1,2 @@
+ALTER TABLE hiring_drives
+    ADD COLUMN IF NOT EXISTS accepting_applications BOOLEAN NOT NULL DEFAULT TRUE;

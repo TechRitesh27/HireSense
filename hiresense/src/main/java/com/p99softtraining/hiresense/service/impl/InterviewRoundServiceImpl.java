@@ -103,6 +103,8 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         round.setAiQuestionCount(request.getAiQuestionCount() != null ? request.getAiQuestionCount() : 5);
         round.setAiDifficulty(request.getAiDifficulty() != null && !request.getAiDifficulty().isBlank() ? request.getAiDifficulty().trim() : "MEDIUM");
         round.setAiTopics(request.getAiTopics() != null && !request.getAiTopics().isBlank() ? request.getAiTopics().trim() : null);
+        round.setAiQuestionStyle(request.getAiQuestionStyle() != null && !request.getAiQuestionStyle().isBlank() ? request.getAiQuestionStyle().trim() : null);
+        round.setAiUseResumeSkills(request.getAiUseResumeSkills() == null || request.getAiUseResumeSkills());
 
         return toResponse(roundRepository.save(round));
     }
@@ -152,6 +154,10 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         if (request.getAiQuestionCount() != null) round.setAiQuestionCount(request.getAiQuestionCount());
         if (request.getAiDifficulty() != null && !request.getAiDifficulty().isBlank()) round.setAiDifficulty(request.getAiDifficulty().trim());
         round.setAiTopics(request.getAiTopics() != null && !request.getAiTopics().isBlank() ? request.getAiTopics().trim() : null);
+        round.setAiQuestionStyle(request.getAiQuestionStyle() != null && !request.getAiQuestionStyle().isBlank() ? request.getAiQuestionStyle().trim() : null);
+        if (request.getAiUseResumeSkills() != null) {
+            round.setAiUseResumeSkills(request.getAiUseResumeSkills());
+        }
 
         return toResponse(roundRepository.save(round));
     }
@@ -476,6 +482,8 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                 .aiQuestionCount(round.getAiQuestionCount())
                 .aiDifficulty(round.getAiDifficulty())
                 .aiTopics(round.getAiTopics())
+                .aiQuestionStyle(round.getAiQuestionStyle())
+                .aiUseResumeSkills(round.isAiUseResumeSkills())
                 .build();
     }
 }

@@ -9,8 +9,8 @@ import { useAuth } from '../context/AuthContext';
  * Role is read from context first, then falls back to localStorage
  * to avoid the race condition between navigate() and React state updates.
  */
-function ProtectedRoute({ children, allowedRoles }) {
-  const { isAuthenticated, role } = useAuth();
+function ProtectedRoute({ children, allowedRoles, requiredPermissions }) {
+  const { isAuthenticated, role, hasAnyPermission } = useAuth();
   const location = useLocation();
 
   // Fallback: read role directly from localStorage (synchronously written on login)
@@ -29,6 +29,10 @@ function ProtectedRoute({ children, allowedRoles }) {
   }
 
   if (allowedRoles && !allowedRoles.includes(effectiveRole)) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+
+  if (requiredPermissions && requiredPermissions.length > 0 && !hasAnyPermission(requiredPermissions)) {
     return <Navigate to="/unauthorized" replace />;
   }
 

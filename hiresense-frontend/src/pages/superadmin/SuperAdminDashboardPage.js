@@ -30,6 +30,8 @@ import {
   DonutChartCard,
   BarChartCard,
   PageLoader,
+  DataPagination,
+  usePagination,
 } from '../../components/ui';
 import {
   getSuperAdminDashboard,
@@ -171,6 +173,9 @@ function SuperAdminDashboardPage() {
     );
   }, [data, invoiceCompanyFilter]);
 
+  const companiesPg = usePagination(filteredCompanies, 10);
+  const invoicesPg = usePagination(filteredInvoices, 10);
+
   return (
     <SuperAdminLayout>
       <PageHeader
@@ -307,7 +312,7 @@ function SuperAdminDashboardPage() {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {filteredCompanies.map((c) => (
+                    {companiesPg.pagedItems.map((c) => (
                       <TableRow key={c.companyId}>
                         <TableCell>
                           <Typography variant="body2" fontWeight={600}>{c.companyName}</Typography>
@@ -338,6 +343,13 @@ function SuperAdminDashboardPage() {
                     ))}
                   </TableBody>
                 </Table>
+                <DataPagination
+                  count={companiesPg.totalCount}
+                  page={companiesPg.page}
+                  rowsPerPage={companiesPg.rowsPerPage}
+                  onPageChange={companiesPg.setPage}
+                  onRowsPerPageChange={companiesPg.setRowsPerPage}
+                />
               </TableContainer>
             </CardContent>
           </Card>
@@ -376,7 +388,7 @@ function SuperAdminDashboardPage() {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {filteredInvoices.map((inv) => (
+                    {invoicesPg.pagedItems.map((inv) => (
                       <TableRow key={inv.id}>
                         <TableCell sx={{ fontWeight: 600 }}>{inv.invoiceNumber}</TableCell>
                         <TableCell>{inv.companyName}</TableCell>
@@ -392,6 +404,13 @@ function SuperAdminDashboardPage() {
                     ))}
                   </TableBody>
                 </Table>
+                <DataPagination
+                  count={invoicesPg.totalCount}
+                  page={invoicesPg.page}
+                  rowsPerPage={invoicesPg.rowsPerPage}
+                  onPageChange={invoicesPg.setPage}
+                  onRowsPerPageChange={invoicesPg.setRowsPerPage}
+                />
               </TableContainer>
             </CardContent>
           </Card>

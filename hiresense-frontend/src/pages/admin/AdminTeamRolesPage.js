@@ -8,7 +8,7 @@ import {
 } from '@mui/material';
 import { Add, DeleteOutline, Edit, PersonAdd, Refresh, Security } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
-import { ConfirmActionDialog, PageLoader } from '../../components/ui';
+import { ConfirmActionDialog, PageLoader, DataPagination, usePagination } from '../../components/ui';
 import {
   getPermissionCatalog,
   getRbacRoles,
@@ -26,8 +26,21 @@ function AdminTeamRolesPage() {
   const [catalog, setCatalog] = useState([]);
   const [roles, setRoles] = useState([]);
   const [members, setMembers] = useState([]);
+  const [memberFilter, setMemberFilter] = useState('ALL');
   const [logs, setLogs] = useState([]);
   const [logCategory, setLogCategory] = useState('ALL');
+  const filteredMembers = useMemo(() => {
+    if (memberFilter === 'INTERVIEWERS') {
+      return members.filter((m) => m.baseRole === 'INTERVIEWER');
+    }
+    if (memberFilter === 'ADMINS') {
+      return members.filter((m) => m.baseRole !== 'INTERVIEWER');
+    }
+    return members;
+  }, [members, memberFilter]);
+
+  const membersPg = usePagination(filteredMembers, 10);
+  const logsPg = usePagination(logs, 15);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -167,10 +180,12 @@ function AdminTeamRolesPage() {
     setSaving(true);
     setError('');
     try {
+      const isInterviewer = inviteForm.companyRoleId === '__INTERVIEWER__';
       await inviteRbacMember({
         fullName: inviteForm.fullName.trim(),
         email: inviteForm.email.trim(),
-        companyRoleId: inviteForm.companyRoleId || null,
+        companyRoleId: isInterviewer ? null : (inviteForm.companyRoleId || null),
+        baseRole: isInterviewer ? 'INTERVIEWER' : null,
         jobTitle: inviteForm.jobTitle.trim() || null,
       });
       setSuccess(`Invitation sent to ${inviteForm.email.trim()}.`);
@@ -189,8 +204,10 @@ function AdminTeamRolesPage() {
     setSaving(true);
     setError('');
     try {
+      const isInterviewer = assignDialog.companyRoleId === '__INTERVIEWER__';
       await assignRbacMemberRole(assignDialog.member.id, {
-        companyRoleId: assignDialog.companyRoleId || null,
+        companyRoleId: isInterviewer ? null : (assignDialog.companyRoleId || null),
+        baseRole: isInterviewer ? 'INTERVIEWER' : null,
         jobTitle: assignDialog.jobTitle,
       });
       setSuccess(`Updated role for ${assignDialog.member.fullName}.`);
@@ -234,7 +251,25 @@ function AdminTeamRolesPage() {
       {loading ? (
         <PageLoader variant="table" message="Loading team & permissions..." />
       ) : tab === 'members' ? (
-        <TableContainer component={Card} variant="outlined">
+        <Stack spacing={1.5}>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {[
+              { value: 'ALL', label: `All (${members.length})` },
+              { value: 'ADMINS', label: `Admins & Custom Roles (${members.filter((m) => m.baseRole !== 'INTERVIEWER').length})` },
+              { value: 'INTERVIEWERS', label: `Interviewers (${members.filter((m) => m.baseRole === 'INTERVIEWER').length})` },
+            ].map((opt) => (
+              <Chip
+                key={opt.value}
+                label={opt.label}
+                clickable
+                size="small"
+                color={memberFilter === opt.value ? 'primary' : 'default'}
+                variant={memberFilter === opt.value ? 'filled' : 'outlined'}
+                onClick={() => setMemberFilter(opt.value)}
+              />
+            ))}
+          </Stack>
+          <TableContainer component={Card} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -247,7 +282,7 @@ function AdminTeamRolesPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {members.map((m) => {
+              {membersPg.pagedItems.map((m) => {
                 const canSign = (m.permissions || []).includes('DOCUMENTS_SIGN');
                 return (
                   <TableRow key={m.id}>
@@ -295,7 +330,7 @@ function AdminTeamRolesPage() {
                         onClick={() => setAssignDialog({
                           open: true,
                           member: m,
-                          companyRoleId: m.customRoleId || '',
+                          companyRoleId: m.customRoleId || (m.baseRole === 'INTERVIEWER' ? '__INTERVIEWER__' : ''),
                           jobTitle: m.jobTitle || '',
                         })}
                       >
@@ -307,7 +342,15 @@ function AdminTeamRolesPage() {
               })}
             </TableBody>
           </Table>
+          <DataPagination
+            count={membersPg.totalCount}
+            page={membersPg.page}
+            rowsPerPage={membersPg.rowsPerPage}
+            onPageChange={membersPg.setPage}
+            onRowsPerPageChange={membersPg.setRowsPerPage}
+          />
         </TableContainer>
+        </Stack>
       ) : tab === 'roles' ? (
         <Grid container spacing={2.5}>
           {roles.length === 0 ? (
@@ -392,7 +435,7 @@ function AdminTeamRolesPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  logs.map((l) => (
+                  logsPg.pagedItems.map((l) => (
                     <TableRow key={l.id}>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         <Typography variant="caption" color="text.secondary">
@@ -411,6 +454,14 @@ function AdminTeamRolesPage() {
                 )}
               </TableBody>
             </Table>
+            <DataPagination
+              count={logsPg.totalCount}
+              page={logsPg.page}
+              rowsPerPage={logsPg.rowsPerPage}
+              onPageChange={logsPg.setPage}
+              onRowsPerPageChange={logsPg.setRowsPerPage}
+              rowsPerPageOptions={[15, 30, 50]}
+            />
           </TableContainer>
         </Stack>
       )}
@@ -528,14 +579,15 @@ function AdminTeamRolesPage() {
             />
             <TextField
               select
-              label="Assign Custom Role"
+              label="Role"
               size="small"
               fullWidth
               value={inviteForm.companyRoleId}
               onChange={(e) => setInviteForm((p) => ({ ...p, companyRoleId: e.target.value }))}
-              helperText="Leave blank for full Company Admin access"
+              helperText="Choose Interviewer, Full Company Admin, or a custom role"
             >
               <MenuItem value="">Full Company Admin</MenuItem>
+              <MenuItem value="__INTERVIEWER__">Interviewer (Interview Portal)</MenuItem>
               {roles.map((r) => (
                 <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>
               ))}
@@ -565,13 +617,14 @@ function AdminTeamRolesPage() {
             />
             <TextField
               select
-              label="Custom Role"
+              label="Role"
               size="small"
               fullWidth
               value={assignDialog.companyRoleId}
               onChange={(e) => setAssignDialog((p) => ({ ...p, companyRoleId: e.target.value }))}
             >
               <MenuItem value="">Full Company Admin</MenuItem>
+              <MenuItem value="__INTERVIEWER__">Interviewer (Interview Portal)</MenuItem>
               {roles.map((r) => (
                 <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>
               ))}

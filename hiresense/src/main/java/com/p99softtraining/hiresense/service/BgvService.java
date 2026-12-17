@@ -38,8 +38,20 @@ public class BgvService {
     private final EmailQueueService emailQueueService;
     private final ActivityLogService activityLogService;
 
+    public record BgvCheckInput(BgvCheckType checkType, String label) {}
+
     @Transactional
     public Map<String, Object> initiateBgvForDrive(UUID hiringDriveId, UUID candidateId, boolean sendEmail) {
+        return initiateBgvForDrive(hiringDriveId, candidateId, sendEmail, null);
+    }
+
+    @Transactional
+    public Map<String, Object> initiateBgvForDrive(
+            UUID hiringDriveId,
+            UUID candidateId,
+            boolean sendEmail,
+            List<BgvCheckInput> customChecks
+    ) {
         Company company = securityService.getCurrentUserCompany();
         HiringDrive drive = hiringDriveRepository.findById(hiringDriveId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
@@ -52,7 +64,7 @@ public class BgvService {
             throw new ResourceNotFoundException("Candidate not found in drive");
         }
 
-        BgvCase bgvCase = ensureBgvCaseExists(company, drive, candidate);
+        BgvCase bgvCase = ensureBgvCaseExists(company, drive, candidate, customChecks);
         User current = securityService.getCurrentUser();
         activityLogService.record(company, current, "BGV", "BGV_INITIATED", "CANDIDATE", candidate.getId().toString(),
                 "Initiated BGV for " + candidate.getFullName() + " (" + drive.getTitle() + ")", null);
@@ -73,6 +85,16 @@ public class BgvService {
 
     @Transactional
     public BgvCase ensureBgvCaseExists(Company company, HiringDrive drive, Candidate candidate) {
+        return ensureBgvCaseExists(company, drive, candidate, null);
+    }
+
+    @Transactional
+    public BgvCase ensureBgvCaseExists(
+            Company company,
+            HiringDrive drive,
+            Candidate candidate,
+            List<BgvCheckInput> customChecks
+    ) {
         return bgvCaseRepository.findByHiringDriveIdAndCandidateId(drive.getId(), candidate.getId())
                 .orElseGet(() -> {
                     BgvCase c = new BgvCase();
@@ -83,15 +105,63 @@ public class BgvService {
                     BgvCase saved = bgvCaseRepository.save(c);
 
                     List<BgvCheck> checks = new ArrayList<>();
-                    checks.add(buildCheck(saved, BgvCheckType.IDENTITY_KYC, "Identity & KYC (Government ID / PAN / Passport)"));
-                    checks.add(buildCheck(saved, BgvCheckType.EDUCATION, "Academic Verification (Degree & Final Marksheets)"));
-                    if ("EXPERIENCED".equalsIgnoreCase(candidate.getExperienceType())) {
-                        checks.add(buildCheck(saved, BgvCheckType.EMPLOYMENT_HISTORY, "Previous Employment (Offer/Relieving Letter & HR Contact)"));
+                    if (customChecks != null && !customChecks.isEmpty()) {
+                        for (BgvCheckInput item : customChecks) {
+                            if (item == null || item.label() == null || item.label().isBlank()) continue;
+                            BgvCheckType type = item.checkType() != null ? item.checkType() : BgvCheckType.CUSTOM;
+                            checks.add(buildCheck(saved, type, item.label().trim()));
+                        }
                     }
-                    checks.add(buildCheck(saved, BgvCheckType.ADDRESS_VERIFICATION, "Current Address Proof"));
+                    if (checks.isEmpty()) {
+                        checks.add(buildCheck(saved, BgvCheckType.IDENTITY_KYC, "Identity & KYC (Government ID / PAN / Passport)"));
+                        checks.add(buildCheck(saved, BgvCheckType.EDUCATION, "Academic Verification (Degree & Final Marksheets)"));
+                        if ("EXPERIENCED".equalsIgnoreCase(candidate.getExperienceType())) {
+                            checks.add(buildCheck(saved, BgvCheckType.EMPLOYMENT_HISTORY, "Previous Employment (Offer/Relieving Letter & HR Contact)"));
+                        }
+                        checks.add(buildCheck(saved, BgvCheckType.ADDRESS_VERIFICATION, "Current Address Proof"));
+                    }
                     bgvCheckRepository.saveAll(checks);
                     return saved;
                 });
+    }
+
+    @Transactional
+    public Map<String, Object> addCheckToCase(UUID hiringDriveId, UUID candidateId, BgvCheckType checkType, String label) {
+        if (label == null || label.isBlank()) {
+            throw new IllegalArgumentException("Check label is required.");
+        }
+        Company company = securityService.getCurrentUserCompany();
+        User current = securityService.getCurrentUser();
+        BgvCase bgvCase = bgvCaseRepository.findByHiringDriveIdAndCandidateId(hiringDriveId, candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("BGV case not found. Initiate BGV first."));
+        if (!bgvCase.getCompany().getId().equals(company.getId())) {
+            throw new AccessDeniedException("Access denied");
+        }
+        BgvCheck check = buildCheck(bgvCase, checkType != null ? checkType : BgvCheckType.CUSTOM, label.trim());
+        bgvCheckRepository.save(check);
+        recomputeCaseStatus(bgvCase);
+        activityLogService.record(company, current, "BGV", "BGV_CHECK_ADDED", "BGV_CHECK", check.getId().toString(),
+                "Added BGV check '" + check.getLabel() + "' for " + bgvCase.getCandidate().getFullName(), null);
+        return toMap(bgvCase);
+    }
+
+    @Transactional
+    public Map<String, Object> removeCheckFromCase(UUID hiringDriveId, UUID checkId) {
+        Company company = securityService.getCurrentUserCompany();
+        User current = securityService.getCurrentUser();
+        BgvCheck check = bgvCheckRepository.findById(checkId)
+                .orElseThrow(() -> new ResourceNotFoundException("BGV check not found"));
+        BgvCase bgvCase = check.getBgvCase();
+        if (!bgvCase.getCompany().getId().equals(company.getId())
+                || !bgvCase.getHiringDrive().getId().equals(hiringDriveId)) {
+            throw new AccessDeniedException("Access denied");
+        }
+        String label = check.getLabel();
+        bgvCheckRepository.delete(check);
+        recomputeCaseStatus(bgvCase);
+        activityLogService.record(company, current, "BGV", "BGV_CHECK_REMOVED", "CANDIDATE", bgvCase.getCandidate().getId().toString(),
+                "Removed BGV check '" + label + "' for " + bgvCase.getCandidate().getFullName(), null);
+        return toMap(bgvCase);
     }
 
     @Transactional(readOnly = true)

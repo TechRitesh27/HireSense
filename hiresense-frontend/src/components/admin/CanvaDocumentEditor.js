@@ -25,16 +25,20 @@ const MERGE_FIELDS = [
   '{{offerExpiryDate}}',
 ];
 
-export function buildDefaultCanvasFromBody(title, bodyText, logoData) {
+export function buildDefaultCanvasFromBody(title, bodyText, logoData, docType = 'OFFER_LETTER') {
+  const ts = Date.now();
+  const isOfferOrJoining = docType === 'OFFER_LETTER' || docType === 'JOINING_LETTER';
+  const isInternship = docType === 'INTERNSHIP_LETTER';
   const elements = [];
-  let cursorY = 48;
+  let cursorY = 38;
 
   if (logoData) {
     elements.push({
-      id: `el-logo-${Date.now()}`,
+      id: `el-logo-${ts}`,
       type: 'image',
+      isHeader: true,
       x: 620,
-      y: 36,
+      y: 30,
       width: 120,
       height: 52,
       imageData: logoData,
@@ -42,61 +46,87 @@ export function buildDefaultCanvasFromBody(title, bodyText, logoData) {
   }
 
   elements.push({
-    id: `el-company-${Date.now()}`,
+    id: `el-company-${ts}`,
     type: 'heading',
+    isHeader: true,
     x: 48,
     y: cursorY,
     width: 520,
-    height: 34,
+    height: 32,
     text: '{{companyName}}',
     fontSize: 22,
     fontWeight: 'bold',
     color: '#18181b',
     align: 'left',
   });
-  cursorY += 36;
+  cursorY += 32;
 
   elements.push({
-    id: `el-title-${Date.now()}`,
+    id: `el-title-${ts}`,
     type: 'heading',
+    isHeader: true,
     x: 48,
     y: cursorY,
     width: 520,
-    height: 28,
+    height: 26,
     text: title || 'Offer Letter',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: 'bold',
     color: '#2563eb',
     align: 'left',
   });
-  cursorY += 34;
+  cursorY += 30;
 
   elements.push({
-    id: `el-div-${Date.now()}`,
+    id: `el-div-${ts}`,
     type: 'divider',
+    isHeader: true,
     x: 48,
     y: cursorY,
     width: 698,
     height: 12,
     color: '#d4d4d8',
   });
-  cursorY += 20;
+  cursorY += 18;
 
-  const blocks = (bodyText || '').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
   const page1Elements = [...elements];
-  const pages = [{ id: `page-1-${Date.now()}`, elements: page1Elements }];
+  const pages = [{ id: `page-1-${ts}`, elements: page1Elements }];
   let currentPage = pages[0];
 
-  blocks.forEach((block, idx) => {
-    const lineCount = Math.max(2, block.split('\n').length + Math.ceil(block.length / 85));
-    const estHeight = Math.min(240, Math.max(46, lineCount * 20));
-    if (cursorY + estHeight > 940) {
-      currentPage = { id: `page-${pages.length + 1}-${Date.now()}`, elements: [] };
+  const ensureSpace = (neededH) => {
+    if (cursorY + neededH > 960) {
+      currentPage = { id: `page-${pages.length + 1}-${ts}`, elements: [] };
       pages.push(currentPage);
       cursorY = 48;
     }
+  };
+
+  if (isOfferOrJoining || isInternship) {
+    ensureSpace(112);
     currentPage.elements.push({
-      id: `el-blk-${idx}-${Date.now()}`,
+      id: `el-summary-${ts}`,
+      type: 'columns',
+      x: 48,
+      y: cursorY,
+      width: 698,
+      height: 102,
+      fontSize: 12,
+      color: '#18181b',
+      columns: [
+        { title: 'Candidate & Location', content: '{{candidateName}}\nWork Location: {{workLocation}}' },
+        { title: 'Role & Onboarding', content: 'Role: {{roleTitle}}\nJoining: {{joiningDate}} · Manager: {{reportingManager}}' },
+      ],
+    });
+    cursorY += 116;
+  }
+
+  const blocks = (bodyText || '').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  blocks.forEach((block, idx) => {
+    const lineCount = Math.max(2, block.split('\n').length + Math.ceil(block.length / 85));
+    const estHeight = Math.min(220, Math.max(44, lineCount * 19));
+    ensureSpace(estHeight);
+    currentPage.elements.push({
+      id: `el-blk-${idx}-${ts}`,
       type: 'text',
       x: 48,
       y: cursorY,
@@ -108,19 +138,55 @@ export function buildDefaultCanvasFromBody(title, bodyText, logoData) {
       color: '#18181b',
       align: 'left',
     });
-    cursorY += estHeight + 12;
+    cursorY += estHeight + 10;
   });
 
-  if (cursorY + 120 > 1060) {
-    currentPage = { id: `page-${pages.length + 1}-${Date.now()}`, elements: [] };
-    pages.push(currentPage);
-    cursorY = 60;
-  } else {
-    cursorY = Math.max(cursorY + 18, 930);
+  if (isOfferOrJoining) {
+    ensureSpace(165);
+    currentPage.elements.push({
+      id: `el-ctc-table-${ts}`,
+      type: 'table',
+      x: 48,
+      y: cursorY,
+      width: 698,
+      height: 152,
+      fontSize: 12,
+      borderColor: '#d4d4d8',
+      headerBg: '#f4f4f5',
+      rows: [
+        ['Compensation Component', 'Details / Annual Allocation'],
+        ['Fixed Base & Allowances', 'Standard payroll structure per company policy'],
+        ['Performance & Variable Bonus', 'Eligible as per annual appraisal cycle'],
+        ['Total Annual CTC', '{{compensationCtc}}'],
+      ],
+    });
+    cursorY += 164;
+
+    ensureSpace(115);
+    currentPage.elements.push({
+      id: `el-checklist-${ts}`,
+      type: 'list',
+      x: 48,
+      y: cursorY,
+      width: 698,
+      height: 104,
+      fontSize: 12,
+      ordered: false,
+      color: '#18181b',
+      items: [
+        'Signed electronic copy of this letter before {{offerExpiryDate}}',
+        'Government-issued Photo ID, PAN / Tax ID, and address proof',
+        'Academic certificates and previous relieving/experience letters (if applicable)',
+      ],
+    });
+    cursorY += 116;
   }
 
+  ensureSpace(125);
+  cursorY = Math.max(cursorY + 12, 860);
+
   currentPage.elements.push({
-    id: `el-sig-comp-${Date.now()}`,
+    id: `el-sig-comp-${ts}`,
     type: 'signature',
     signerRole: 'COMPANY',
     x: 48,
@@ -133,16 +199,44 @@ export function buildDefaultCanvasFromBody(title, bodyText, logoData) {
   });
 
   currentPage.elements.push({
-    id: `el-sig-cand-${Date.now()}`,
+    id: `el-sig-cand-${ts}`,
     type: 'signature',
     signerRole: 'CANDIDATE',
-    x: 440,
+    x: 486,
     y: cursorY,
     width: 260,
     height: 100,
     text: 'CANDIDATE ACCEPTANCE',
     fontSize: 11,
     color: '#64748b',
+  });
+
+  // Add subtle footer to every page
+  pages.forEach((p, idx) => {
+    p.elements.push({
+      id: `el-footer-div-${idx}-${ts}`,
+      type: 'divider',
+      isFooter: true,
+      x: 48,
+      y: 1054,
+      width: 698,
+      height: 10,
+      color: '#e4e4e7',
+    });
+    p.elements.push({
+      id: `el-footer-txt-${idx}-${ts}`,
+      type: 'text',
+      isFooter: true,
+      x: 48,
+      y: 1068,
+      width: 698,
+      height: 26,
+      text: `Confidential — {{companyName}} · Page ${idx + 1} of ${pages.length}`,
+      fontSize: 10,
+      fontWeight: 'normal',
+      color: '#71717a',
+      align: 'center',
+    });
   });
 
   return { pages };
@@ -346,6 +440,109 @@ function CanvaDocumentEditor({ layout, onChange, previewMode, terms }) {
     >
       {/* Left: Elements & Pages */}
       <Paper variant="outlined" sx={{ p: 1.5 }}>
+        <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ display: 'block', mb: 1 }}>
+          HEADER &amp; FOOTER
+        </Typography>
+        <Stack spacing={0.75} sx={{ mb: 1.5 }}>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => {
+              const now = Date.now();
+              updateCurrentPageElements((els) => [
+                ...els,
+                {
+                  id: `el-hdr-title-${now}`,
+                  type: 'heading',
+                  isHeader: true,
+                  x: 48,
+                  y: 26,
+                  width: 520,
+                  height: 30,
+                  text: '{{companyName}} — Official Document',
+                  fontSize: 15,
+                  fontWeight: 'bold',
+                  color: '#18181b',
+                  align: 'left',
+                },
+                {
+                  id: `el-hdr-div-${now}`,
+                  type: 'divider',
+                  isHeader: true,
+                  x: 48,
+                  y: 60,
+                  width: 698,
+                  height: 10,
+                  color: '#d4d4d8',
+                },
+              ]);
+            }}
+          >
+            + Page Header
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => {
+              const now = Date.now();
+              updateCurrentPageElements((els) => [
+                ...els,
+                {
+                  id: `el-ftr-div-${now}`,
+                  type: 'divider',
+                  isFooter: true,
+                  x: 48,
+                  y: 1054,
+                  width: 698,
+                  height: 10,
+                  color: '#e4e4e7',
+                },
+                {
+                  id: `el-ftr-txt-${now}`,
+                  type: 'text',
+                  isFooter: true,
+                  x: 48,
+                  y: 1068,
+                  width: 698,
+                  height: 26,
+                  text: `Confidential — {{companyName}} · Page ${safePageIdx + 1} of ${pages.length}`,
+                  fontSize: 10,
+                  fontWeight: 'normal',
+                  color: '#71717a',
+                  align: 'center',
+                },
+              ]);
+            }}
+          >
+            + Page Footer
+          </Button>
+          {pages.length > 1 && (
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => {
+                const hfElements = currentPage.elements.filter((el) => el.isHeader || el.isFooter);
+                if (hfElements.length === 0) return;
+                const nextPages = pages.map((p, idx) => {
+                  if (idx === safePageIdx) return p;
+                  const bodyOnly = p.elements.filter((el) => !el.isHeader && !el.isFooter);
+                  const cloned = hfElements.map((el, i) => ({
+                    ...el,
+                    id: `el-hf-${idx}-${i}-${Date.now()}`,
+                    text: el.isFooter && el.text
+                      ? el.text.replace(/Page \d+ of \d+/g, `Page ${idx + 1} of ${pages.length}`)
+                      : el.text,
+                  }));
+                  return { ...p, elements: [...bodyOnly, ...cloned] };
+                });
+                onChange({ ...layout, pages: nextPages });
+              }}
+            >
+              Sync Header/Footer to All Pages
+            </Button>
+          )}
+        </Stack>
+        <Divider sx={{ my: 1.5 }} />
         <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ display: 'block', mb: 1 }}>
           ADD ELEMENTS
         </Typography>

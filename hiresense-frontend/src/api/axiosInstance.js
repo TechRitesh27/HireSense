@@ -32,6 +32,8 @@ axiosInstance.interceptors.response.use(
         localStorage.removeItem('hiresense_user');
         window.location.href = '/login';
       }
+    } else if (error.response?.status === 429 && error.response?.data?.message) {
+      error.message = error.response.data.message;
     }
     return Promise.reject(error);
   }

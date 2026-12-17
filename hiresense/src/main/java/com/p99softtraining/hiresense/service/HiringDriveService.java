@@ -17,6 +17,8 @@ public interface HiringDriveService {
 
     HiringDriveResponse updateStatus(UUID hiringDriveId, UpdateHiringDriveStatusRequest request);
 
+    HiringDriveResponse updateAcceptingApplications(UUID hiringDriveId, boolean accepting);
+
     HiringDriveResponse updatePost(UUID hiringDriveId, UpdateHiringDrivePostRequest request);
 
     DriveOperationsResponse getDriveOperations(UUID hiringDriveId);

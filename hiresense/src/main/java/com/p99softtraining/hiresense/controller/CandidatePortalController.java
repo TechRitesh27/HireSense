@@ -169,8 +169,10 @@ public class CandidatePortalController {
         User user = securityService.getCurrentUser();
         HiringDrive drive = hiringDriveRepository.findByPublicSlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
-        if (drive.getStatus() != HiringDriveStatus.ACTIVE) {
-            throw new IllegalStateException("This hiring drive is not currently accepting applications.");
+        if (drive.getStatus() != HiringDriveStatus.ACTIVE
+                || !drive.isAcceptingApplications()
+                || (drive.getEndDate() != null && drive.getEndDate().isBefore(java.time.LocalDate.now()))) {
+            throw new IllegalStateException("This hiring drive is closed and no longer accepting applications.");
         }
 
         String email = user.getEmail().trim().toLowerCase();
@@ -383,8 +385,12 @@ public class CandidatePortalController {
                 .map(c -> c.getHiringDrive().getId())
                 .collect(java.util.stream.Collectors.toSet());
 
+        java.time.LocalDate today = java.time.LocalDate.now();
         List<PublicDriveResponse> open = hiringDriveRepository.findAll().stream()
-                .filter(d -> d.getStatus() == HiringDriveStatus.ACTIVE && d.getPublicSlug() != null)
+                .filter(d -> d.getStatus() == HiringDriveStatus.ACTIVE
+                        && d.isAcceptingApplications()
+                        && (d.getEndDate() == null || !d.getEndDate().isBefore(today))
+                        && d.getPublicSlug() != null)
                 .map(d -> PublicDriveResponse.builder()
                         .hiringDriveId(d.getId())
                         .title(d.getTitle())

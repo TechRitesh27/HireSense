@@ -9,6 +9,9 @@ export const createHiringDrive = (data) =>
 export const updateHiringDriveStatus = (hiringDriveId, status) =>
   axiosInstance.patch(`/hiring-drives/${hiringDriveId}/status`, { status });
 
+export const updateAcceptingApplications = (hiringDriveId, accepting) =>
+  axiosInstance.patch(`/hiring-drives/${hiringDriveId}/applications-status?accepting=${accepting}`);
+
 export const getDriveOperations = (hiringDriveId) =>
   axiosInstance.get(`/hiring-drives/${hiringDriveId}/operations`);
 

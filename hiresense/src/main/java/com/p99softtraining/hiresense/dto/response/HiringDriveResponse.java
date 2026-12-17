@@ -56,4 +56,6 @@ public class HiringDriveResponse {
     private LocalDate startDate;
 
     private LocalDate endDate;
+
+    private boolean acceptingApplications;
 }

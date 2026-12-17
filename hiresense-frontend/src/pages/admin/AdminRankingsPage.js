@@ -30,7 +30,7 @@ import {
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { PageHeader, StatusBadge, EmptyState, DriveNavHeader, PageLoader } from '../../components/ui';
+import { PageHeader, StatusBadge, EmptyState, DriveNavHeader, PageLoader, DataPagination, usePagination } from '../../components/ui';
 import { getRankings, getOverallRankings } from '../../api/rankingApi';
 import { getRounds, shortlistCandidates, autoShortlistCandidates } from '../../api/roundApi';
 import { updateCandidateDecision } from '../../api/candidateApi';
@@ -57,6 +57,8 @@ function AdminRankingsPage() {
   const [selectedRound, setSelectedRound] = useState('');
   const [roundRankings, setRoundRankings] = useState([]);
   const [overallRankings, setOverallRankings] = useState([]);
+  const overallPg = usePagination(overallRankings, 10);
+  const roundPg = usePagination(roundRankings, 10);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -286,7 +288,7 @@ function AdminRankingsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {overallRankings.map((c) => {
+                {overallPg.pagedItems.map((c) => {
                   const medalColor = c.rank <= 3 ? MEDAL_COLORS[c.rank - 1] : null;
                   return (
                     <TableRow key={c.candidateId}>
@@ -416,6 +418,13 @@ function AdminRankingsPage() {
                 })}
               </TableBody>
             </Table>
+            <DataPagination
+              count={overallPg.totalCount}
+              page={overallPg.page}
+              rowsPerPage={overallPg.rowsPerPage}
+              onPageChange={overallPg.setPage}
+              onRowsPerPageChange={overallPg.setRowsPerPage}
+            />
           </TableContainer>
         )
       ) : roundRankings.length === 0 ? (
@@ -508,7 +517,7 @@ function AdminRankingsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {roundRankings.map((r) => {
+                {roundPg.pagedItems.map((r) => {
                   const medalColor = r.rank <= 3 ? MEDAL_COLORS[r.rank - 1] : null;
                   const isChecked = selectedForShortlist.includes(r.candidateId);
                   return (
@@ -544,6 +553,13 @@ function AdminRankingsPage() {
                 })}
               </TableBody>
             </Table>
+            <DataPagination
+              count={roundPg.totalCount}
+              page={roundPg.page}
+              rowsPerPage={roundPg.rowsPerPage}
+              onPageChange={roundPg.setPage}
+              onRowsPerPageChange={roundPg.setRowsPerPage}
+            />
           </TableContainer>
         </Box>
       )}

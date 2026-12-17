@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Box, Typography, Card, CardContent, CardHeader, Button,
+  Avatar, Box, Typography, Card, CardContent, CardHeader, Button,
   Chip, Stack, Divider, Alert, LinearProgress,
   Grid, Tabs, Tab,
 } from '@mui/material';
-import { Restore, Description, Email, Phone, School, WorkOutline, ArrowBack } from '@mui/icons-material';
+import {
+  Restore, Description, Email, Phone, School, WorkOutline, ArrowBack,
+  AssignmentInd, Timeline, QuestionAnswer, VerifiedUser,
+} from '@mui/icons-material';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import AdminOffersAndBgvTab from '../../components/admin/AdminOffersAndBgvTab';
@@ -82,31 +85,73 @@ function AdminCandidateDetailPage() {
 
   return (
     <AdminLayout>
-      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="candidates" extraCrumb={displayName} />
+      <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="candidates" extraCrumb={displayName} showTabs={false} />
 
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
-        <Box>
-          <Typography variant="h5" sx={{ mb: 0.5 }}>{displayName}</Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-            Workflow: {getCandidateWorkflowLabel(currentStatus)} · {getCandidateWorkflowHint(currentStatus)}
-          </Typography>
-          {history?.rounds?.some((r) => r.score != null) && (
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-              {history.rounds
-                .filter((r) => r.score != null)
-                .map((r) => (
+      <Card
+        variant="outlined"
+        sx={{
+          mb: 2.5,
+          borderRadius: 3,
+          overflow: 'hidden',
+          background: 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)',
+        }}
+      >
+        <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
+            <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', minWidth: 0 }}>
+              <Avatar
+                sx={{
+                  width: 56,
+                  height: 56,
+                  bgcolor: '#18181b',
+                  color: '#fff',
+                  fontSize: '1.25rem',
+                  fontWeight: 700,
+                  flexShrink: 0,
+                }}
+              >
+                {(displayName || 'C')[0].toUpperCase()}
+              </Avatar>
+              <Box sx={{ minWidth: 0 }}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Typography variant="h5" fontWeight={700}>{displayName}</Typography>
                   <Chip
-                    key={r.roundId}
                     size="small"
-                    variant="outlined"
-                    color={r.outcome === 'PASSED' ? 'success' : r.outcome === 'BELOW_CUTOFF' || r.outcome === 'FAILED' ? 'error' : 'info'}
-                    label={`${r.roundName}: ${r.score}% (${r.outcome})`}
+                    color={currentStatus === 'SELECTED' ? 'success' : currentStatus === 'REJECTED' ? 'error' : 'primary'}
+                    label={getCandidateWorkflowLabel(currentStatus)}
+                    sx={{ fontWeight: 600 }}
                   />
-                ))}
-            </Stack>
-          )}
-        </Box>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {profile?.jdMatchScore != null && (
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      color={profile.jdMatchScore >= 70 ? 'success' : profile.jdMatchScore >= 45 ? 'warning' : 'default'}
+                      label={`ATS Match: ${profile.jdMatchScore}%`}
+                      sx={{ fontWeight: 700 }}
+                    />
+                  )}
+                </Stack>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                  {getCandidateWorkflowHint(currentStatus)}
+                </Typography>
+                {history?.rounds?.some((r) => r.score != null) && (
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+                    {history.rounds
+                      .filter((r) => r.score != null)
+                      .map((r) => (
+                        <Chip
+                          key={r.roundId}
+                          size="small"
+                          variant="outlined"
+                          color={r.outcome === 'PASSED' ? 'success' : r.outcome === 'BELOW_CUTOFF' || r.outcome === 'FAILED' ? 'error' : 'info'}
+                          label={`${r.roundName}: ${r.score}% (${r.outcome})`}
+                        />
+                      ))}
+                  </Stack>
+                )}
+              </Box>
+            </Box>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
           <Button
             variant="outlined"
             size="small"
@@ -137,19 +182,158 @@ function AdminCandidateDetailPage() {
               {reopening ? 'Reopening...' : 'Reopen Candidate'}
             </Button>
           )}
-        </Box>
-      </Box>
+            </Box>
+          </Box>
+
+          {/* Key Highlights Strip */}
+          {(() => {
+            const scoredRounds = (history?.rounds || []).filter((r) => r.score != null);
+            const avgScore = scoredRounds.length
+              ? Math.round(scoredRounds.reduce((acc, r) => acc + Number(r.score || 0), 0) / scoredRounds.length)
+              : null;
+            const totalRoundsCount = history?.rounds?.length || 0;
+            const atsScore = profile?.jdMatchScore;
+            return (
+              <Grid container spacing={1.5} sx={{ mt: 2 }}>
+                <Grid item xs={6} sm={3}>
+                  <Box
+                    onClick={() => setTab(0)}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 2,
+                      border: '1px solid #e4e4e7',
+                      bgcolor: '#ffffff',
+                      cursor: 'pointer',
+                      '&:hover': { borderColor: '#a1a1aa' },
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                      ATS Resume Match
+                    </Typography>
+                    <Typography
+                      variant="h6"
+                      fontWeight={700}
+                      color={atsScore >= 70 ? 'success.main' : atsScore >= 45 ? 'warning.main' : 'text.primary'}
+                    >
+                      {atsScore != null ? `${atsScore}%` : 'Pending'}
+                    </Typography>
+                  </Box>
+                </Grid>
+                <Grid item xs={6} sm={3}>
+                  <Box
+                    onClick={() => setTab(1)}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 2,
+                      border: '1px solid #e4e4e7',
+                      bgcolor: '#ffffff',
+                      cursor: 'pointer',
+                      '&:hover': { borderColor: '#a1a1aa' },
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                      Rounds &amp; Avg Score
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700}>
+                      {avgScore != null ? `${avgScore}%` : '—'}
+                      <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>
+                        ({scoredRounds.length}/{totalRoundsCount} scored)
+                      </Typography>
+                    </Typography>
+                  </Box>
+                </Grid>
+                <Grid item xs={6} sm={3}>
+                  <Box
+                    onClick={() => setTab(2)}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 2,
+                      border: '1px solid #e4e4e7',
+                      bgcolor: '#ffffff',
+                      cursor: 'pointer',
+                      '&:hover': { borderColor: '#a1a1aa' },
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                      Experience Level
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700} noWrap>
+                      {history?.experienceYears != null
+                        ? `${history.experienceYears} yr(s)`
+                        : history?.experienceType === 'EXPERIENCED'
+                        ? 'Experienced'
+                        : 'Fresher'}
+                    </Typography>
+                  </Box>
+                </Grid>
+                <Grid item xs={6} sm={3}>
+                  <Box
+                    onClick={() => setTab(3)}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 2,
+                      border: '1px solid #e4e4e7',
+                      bgcolor: '#ffffff',
+                      cursor: 'pointer',
+                      '&:hover': { borderColor: '#a1a1aa' },
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                      {history?.globalReputation?.globalRank ? 'Global Talent Rank' : 'Offers & BGV'}
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700} color="primary.main" noWrap>
+                      {history?.globalReputation?.globalRank
+                        ? `#${history.globalReputation.globalRank} (${history.globalReputation.totalPoints ?? 0} pts)`
+                        : 'Manage →'}
+                    </Typography>
+                  </Box>
+                </Grid>
+              </Grid>
+            );
+          })()}
+        </CardContent>
+      </Card>
       {actionMessage && (
         <Alert severity="info" sx={{ mb: 2 }} onClose={() => setActionMessage('')}>
           {actionMessage}
         </Alert>
       )}
 
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}>
-        <Tab label="Resume Profile & ATS" />
-        <Tab label="Round History" />
-        <Tab label="Session Questions" />
-        <Tab label="Offers & BGV" />
+      <Tabs
+        value={tab}
+        onChange={(_, v) => setTab(v)}
+        variant="scrollable"
+        scrollButtons="auto"
+        sx={{
+          mb: 1,
+          bgcolor: '#f4f4f5',
+          borderRadius: 2,
+          p: 0.5,
+          border: '1px solid #e4e4e7',
+          minHeight: 42,
+          '& .MuiTabs-indicator': { display: 'none' },
+          '& .MuiTab-root': {
+            minHeight: 34,
+            py: 0.5,
+            px: 1.75,
+            borderRadius: 1.5,
+            textTransform: 'none',
+            fontWeight: 500,
+            color: '#71717a',
+            '&.Mui-selected': {
+              bgcolor: '#ffffff',
+              color: '#09090b',
+              fontWeight: 600,
+              boxShadow: '0 1px 2px rgba(0,0,0,0.06)',
+            },
+          },
+        }}
+      >
+        <Tab icon={<AssignmentInd fontSize="small" />} iconPosition="start" label="Resume & ATS" />
+        <Tab icon={<Timeline fontSize="small" />} iconPosition="start" label="Round History" />
+        <Tab icon={<QuestionAnswer fontSize="small" />} iconPosition="start" label="Interview Q&A" />
+        <Tab icon={<Description fontSize="small" />} iconPosition="start" label="Offers & Letters" />
+        <Tab icon={<VerifiedUser fontSize="small" />} iconPosition="start" label="Background Verification" />
       </Tabs>
 
       {/* ── Tab 0: Personal Details + Work Experience + Skill Bar Chart + Resume Profile & ATS ── */}
@@ -170,42 +354,57 @@ function AdminCandidateDetailPage() {
             />
             <Divider />
             <CardContent>
-              <Grid container spacing={2.5}>
+              <Grid container spacing={2}>
                 <Grid item xs={12} md={4}>
-                  <Stack spacing={1}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Email fontSize="small" color="action" />
-                      <Typography variant="body2">{history.email || '—'}</Typography>
-                    </Box>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Phone fontSize="small" color="action" />
-                      <Typography variant="body2">{history.phone || '—'}</Typography>
-                    </Box>
-                  </Stack>
+                  <Box sx={{ p: 1.75, borderRadius: 2, bgcolor: '#fafafa', border: '1px solid #e4e4e7', height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ display: 'block', mb: 1, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      Contact
+                    </Typography>
+                    <Stack spacing={1}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Email fontSize="small" color="action" />
+                        <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>{history.email || '—'}</Typography>
+                      </Box>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Phone fontSize="small" color="action" />
+                        <Typography variant="body2">{history.phone || '—'}</Typography>
+                      </Box>
+                    </Stack>
+                  </Box>
                 </Grid>
                 <Grid item xs={12} md={4}>
-                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-                    <School fontSize="small" color="action" sx={{ mt: 0.25 }} />
-                    <Box>
-                      <Typography variant="body2" fontWeight={600}>
-                        {history.collegeName || 'College not specified'}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {[history.degree, history.branch, history.graduationYear].filter(Boolean).join(' · ') || 'Degree details not provided'}
-                      </Typography>
+                  <Box sx={{ p: 1.75, borderRadius: 2, bgcolor: '#fafafa', border: '1px solid #e4e4e7', height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ display: 'block', mb: 1, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      Education
+                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                      <School fontSize="small" color="action" sx={{ mt: 0.25 }} />
+                      <Box>
+                        <Typography variant="body2" fontWeight={600}>
+                          {history.collegeName || 'College not specified'}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {[history.degree, history.branch, history.graduationYear].filter(Boolean).join(' · ') || 'Degree details not provided'}
+                        </Typography>
+                      </Box>
                     </Box>
                   </Box>
                 </Grid>
                 <Grid item xs={12} md={4}>
-                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-                    <WorkOutline fontSize="small" color="action" sx={{ mt: 0.25 }} />
-                    <Box>
-                      <Typography variant="body2" fontWeight={600}>
-                        {history.currentRole ? `${history.currentRole}${history.currentCompany ? ` @ ${history.currentCompany}` : ''}` : 'No current role'}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {history.experienceYears != null ? `${history.experienceYears} yr(s) experience` : 'Experience not specified'}
-                      </Typography>
+                  <Box sx={{ p: 1.75, borderRadius: 2, bgcolor: '#fafafa', border: '1px solid #e4e4e7', height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ display: 'block', mb: 1, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      Current Experience
+                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                      <WorkOutline fontSize="small" color="action" sx={{ mt: 0.25 }} />
+                      <Box>
+                        <Typography variant="body2" fontWeight={600}>
+                          {history.currentRole ? `${history.currentRole}${history.currentCompany ? ` @ ${history.currentCompany}` : ''}` : 'No current role'}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {history.experienceYears != null ? `${history.experienceYears} yr(s) experience` : 'Experience not specified'}
+                        </Typography>
+                      </Box>
                     </Box>
                   </Box>
                 </Grid>
@@ -338,73 +537,6 @@ function AdminCandidateDetailPage() {
                   {history.currentCompany ? ` @ ${history.currentCompany}` : ''}
                   {history.experienceYears != null ? ` · ${history.experienceYears} yr(s)` : ''}
                 </Typography>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
-        {history?.crossDriveShowcase && (
-          <Card variant="outlined" sx={{ mb: 3, borderColor: 'primary.light' }}>
-            <CardHeader
-              title="Verified Cross-Drive Track Record"
-              subheader="Candidate opted in to share verified performance across previous hiring drives."
-              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
-              action={
-                <Chip
-                  label={`Avg ${history.crossDriveShowcase.averageScore}% · Best ${history.crossDriveShowcase.bestScore}%`}
-                  color="primary"
-                  size="small"
-                  sx={{ mr: 1, mt: 0.5 }}
-                />
-              }
-            />
-            <Divider />
-            <CardContent>
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length || history.globalReputation?.medals?.length ? 2 : 0 }}>
-                {history.globalReputation?.globalRank && (
-                  <Chip size="small" color="warning" label={`Global Rank #${history.globalReputation.globalRank}`} sx={{ fontWeight: 700 }} />
-                )}
-                {history.globalReputation?.totalPoints != null && (
-                  <Chip size="small" color="primary" label={`${history.globalReputation.totalPoints} Global Pts`} sx={{ fontWeight: 700 }} />
-                )}
-                <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.drivesParticipated} Hiring Drive(s)`} />
-                <Chip size="small" variant="outlined" label={`${history.crossDriveShowcase.roundsEvaluated} Evaluated Round(s)`} />
-                <Chip size="small" color="primary" variant="outlined" label={`Average Score: ${history.crossDriveShowcase.averageScore}%`} />
-                <Chip size="small" color="success" variant="outlined" label={`Peak Score: ${history.crossDriveShowcase.bestScore}%`} />
-              </Stack>
-              {history.globalReputation?.medals?.length > 0 && (
-                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
-                  {history.globalReputation.medals.map((m) => (
-                    <Chip key={m.code} size="small" color={m.tier || 'default'} variant="outlined" label={`Medal: ${m.title}`} />
-                  ))}
-                </Stack>
-              )}
-              {history.crossDriveShowcase.highlights?.length > 0 && (
-                <Stack spacing={1}>
-                  {history.crossDriveShowcase.highlights.map((h, idx) => (
-                    <Box
-                      key={idx}
-                      sx={{
-                        px: 1.5,
-                        py: 1,
-                        borderRadius: 1.5,
-                        border: '1px solid #e4e4e7',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <Typography variant="body2">
-                        <b>{h.driveTitle}</b> · {h.roundName} {h.roundType ? `(${h.roundType})` : ''}
-                      </Typography>
-                      <Chip
-                        size="small"
-                        label={`${h.score}%`}
-                        color={h.score >= 70 ? 'success' : h.score >= 45 ? 'warning' : 'default'}
-                      />
-                    </Box>
-                  ))}
-                </Stack>
               )}
             </CardContent>
           </Card>
@@ -698,12 +830,23 @@ function AdminCandidateDetailPage() {
         )}
       </TabPanel>
 
-      {/* ── Tab 3: Offers, Documents & BGV ── */}
+      {/* ── Tab 3: Offers & Letters ── */}
       <TabPanel value={tab} index={3}>
         <AdminOffersAndBgvTab
           hiringDriveId={hiringDriveId}
           candidateId={candidateId}
           candidateName={displayName}
+          mode="documents"
+        />
+      </TabPanel>
+
+      {/* ── Tab 4: Background Verification (BGV) ── */}
+      <TabPanel value={tab} index={4}>
+        <AdminOffersAndBgvTab
+          hiringDriveId={hiringDriveId}
+          candidateId={candidateId}
+          candidateName={displayName}
+          mode="bgv"
         />
       </TabPanel>
       <ResumePreviewDialog

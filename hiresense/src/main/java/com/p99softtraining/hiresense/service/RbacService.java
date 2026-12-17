@@ -141,7 +141,7 @@ public class RbacService {
     }
 
     @Transactional
-    public Map<String, Object> inviteMember(String fullName, String email, UUID companyRoleId, String jobTitle) {
+    public Map<String, Object> inviteMember(String fullName, String email, UUID companyRoleId, String jobTitle, String baseRoleStr) {
         User current = securityService.getCurrentUser();
         permissionService.requirePermission(current, Permission.TEAM_MANAGE);
         Company company = securityService.getCurrentUserCompany();
@@ -163,13 +163,15 @@ public class RbacService {
             }
         }
 
-        // Route portal access: if role has only INTERVIEW_CONDUCT, set base Role.INTERVIEWER; otherwise Role.COMPANY_ADMIN
+        // Route portal access: explicit INTERVIEWER or single-permission INTERVIEW_CONDUCT -> Role.INTERVIEWER; otherwise Role.COMPANY_ADMIN
         Role baseRole = Role.COMPANY_ADMIN;
         if (assignedRole != null) {
             List<String> perms = parsePermissions(assignedRole.getPermissionsJson());
             if (perms.size() == 1 && Permission.INTERVIEW_CONDUCT.name().equals(perms.get(0))) {
                 baseRole = Role.INTERVIEWER;
             }
+        } else if ("INTERVIEWER".equalsIgnoreCase(baseRoleStr)) {
+            baseRole = Role.INTERVIEWER;
         }
 
         User member = new User();
@@ -178,7 +180,10 @@ public class RbacService {
         member.setRole(baseRole);
         member.setCompany(company);
         member.setCompanyRole(assignedRole);
-        member.setJobTitle(jobTitle != null && !jobTitle.isBlank() ? jobTitle.trim() : (assignedRole != null ? assignedRole.getName() : null));
+        String resolvedJobTitle = jobTitle != null && !jobTitle.isBlank()
+                ? jobTitle.trim()
+                : (assignedRole != null ? assignedRole.getName() : (baseRole == Role.INTERVIEWER ? "Interviewer" : null));
+        member.setJobTitle(resolvedJobTitle);
         member.setPassword(null);
         member.setEmailVerified(false);
         member.setAccountStatus(AccountStatus.PENDING_ACTIVATION);
@@ -194,7 +199,7 @@ public class RbacService {
     }
 
     @Transactional
-    public Map<String, Object> assignMemberRole(UUID userId, UUID companyRoleId, String jobTitle) {
+    public Map<String, Object> assignMemberRole(UUID userId, UUID companyRoleId, String jobTitle, String baseRoleStr) {
         User current = securityService.getCurrentUser();
         permissionService.requirePermission(current, Permission.TEAM_MANAGE);
         Company company = securityService.getCurrentUserCompany();
@@ -211,13 +216,27 @@ public class RbacService {
             }
         }
 
+        Role newBaseRole = Role.COMPANY_ADMIN;
+        if (assignedRole != null) {
+            List<String> perms = parsePermissions(assignedRole.getPermissionsJson());
+            if (perms.size() == 1 && Permission.INTERVIEW_CONDUCT.name().equals(perms.get(0))) {
+                newBaseRole = Role.INTERVIEWER;
+            }
+        } else if ("INTERVIEWER".equalsIgnoreCase(baseRoleStr)) {
+            newBaseRole = Role.INTERVIEWER;
+        }
+
+        target.setRole(newBaseRole);
         target.setCompanyRole(assignedRole);
         if (jobTitle != null) {
             target.setJobTitle(jobTitle.trim());
         }
         User saved = userRepository.save(target);
+        String roleLabel = assignedRole != null
+                ? assignedRole.getName()
+                : (newBaseRole == Role.INTERVIEWER ? "Interviewer" : "Full Company Admin");
         activityLogService.record(company, current, "RBAC", "MEMBER_ROLE_ASSIGNED", "USER", saved.getId().toString(),
-                "Assigned role '" + (assignedRole != null ? assignedRole.getName() : "Full Company Admin") + "' to " + saved.getEmail(), null);
+                "Assigned role '" + roleLabel + "' to " + saved.getEmail(), null);
         return memberToMap(saved);
     }
 

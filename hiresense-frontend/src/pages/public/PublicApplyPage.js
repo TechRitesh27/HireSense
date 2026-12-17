@@ -386,7 +386,23 @@ function PublicApplyPage() {
         </Box>
 
         {loadError ? (
-          <Alert severity="error">{loadError}</Alert>
+          <Card variant="outlined" sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: { xs: 3, sm: 4 }, textAlign: 'center' }}>
+              <Chip label="Applications Closed" color="warning" size="small" sx={{ mb: 1.5, fontWeight: 600 }} />
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                This Hiring Drive Is No Longer Accepting Applications
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                {loadError}
+              </Typography>
+              <Button
+                variant="contained"
+                onClick={() => navigate(isCandidateLoggedIn ? '/candidate/dashboard' : '/')}
+              >
+                {isCandidateLoggedIn ? 'Return to Candidate Portal' : 'Browse Open Positions'}
+              </Button>
+            </CardContent>
+          </Card>
         ) : isCandidateLoggedIn && alreadyApplied ? (
           <Card>
             <CardContent sx={{ p: 4, textAlign: 'center' }}>

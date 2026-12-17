@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
 import { PageLoader } from '../../components/ui';
-import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateHiringDrivePost, suggestRequiredSkills } from '../../api/hiringDriveApi';
+import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateAcceptingApplications, updateHiringDrivePost, suggestRequiredSkills } from '../../api/hiringDriveApi';
 
 const STATUS_COLORS = {
   DRAFT: 'default',
@@ -249,6 +249,14 @@ function AdminHiringDrivesPage() {
                       {drive.publishedToBoard && (
                         <Chip label="Public Post" color="primary" size="small" variant="outlined" />
                       )}
+                      {drive.status === 'ACTIVE' && (
+                        <Chip
+                          label={drive.acceptingApplications !== false ? 'Apps Open' : 'Apps Closed'}
+                          color={drive.acceptingApplications !== false ? 'success' : 'warning'}
+                          size="small"
+                          variant="outlined"
+                        />
+                      )}
                       <Chip
                         label={drive.status}
                         color={STATUS_COLORS[drive.status]}
@@ -293,18 +301,40 @@ function AdminHiringDrivesPage() {
                   </Typography>
 
                   {/* Status change */}
-                  <TextField
-                    select
-                    size="small"
-                    label="Drive Status"
-                    value={drive.status}
-                    onChange={(e) => handleStatusChange(drive.id, e.target.value)}
-                    sx={{ mt: 'auto', pt: 0.5, width: '100%' }}
-                  >
-                    {STATUS_OPTIONS.map((s) => (
-                      <MenuItem key={s} value={s}>{s}</MenuItem>
-                    ))}
-                  </TextField>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 'auto', pt: 0.5 }}>
+                    <TextField
+                      select
+                      size="small"
+                      label="Drive Status"
+                      value={drive.status}
+                      onChange={(e) => handleStatusChange(drive.id, e.target.value)}
+                      sx={{ flex: 1 }}
+                    >
+                      {STATUS_OPTIONS.map((s) => (
+                        <MenuItem key={s} value={s}>{s}</MenuItem>
+                      ))}
+                    </TextField>
+                    {drive.status === 'ACTIVE' && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color={drive.acceptingApplications !== false ? 'warning' : 'success'}
+                        onClick={async () => {
+                          try {
+                            const nextVal = drive.acceptingApplications === false;
+                            await updateAcceptingApplications(drive.id, nextVal);
+                            setSuccess(nextVal ? 'Applications reopened for this drive.' : 'New applications closed. Ongoing rounds continue normally.');
+                            fetchDrives();
+                          } catch {
+                            setError('Failed to update application intake status.');
+                          }
+                        }}
+                        sx={{ whiteSpace: 'nowrap', height: 40 }}
+                      >
+                        {drive.acceptingApplications !== false ? 'Close Apps' : 'Reopen Apps'}
+                      </Button>
+                    )}
+                  </Stack>
                 </CardContent>
                 <CardActions sx={{ px: 2, pb: 2, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                   <Button

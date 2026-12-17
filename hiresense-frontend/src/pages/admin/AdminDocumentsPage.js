@@ -100,7 +100,7 @@ function AdminDocumentsPage() {
         // fallback to building canvas from bodyText
       }
     }
-    setCanvasLayout(buildDefaultCanvasFromBody(tpl.name, tpl.bodyText || '', tpl.logoData || ''));
+    setCanvasLayout(buildDefaultCanvasFromBody(tpl.name, tpl.bodyText || '', tpl.logoData || '', tpl.docType));
   }, []);
 
   const fetchInitial = useCallback(async () => {

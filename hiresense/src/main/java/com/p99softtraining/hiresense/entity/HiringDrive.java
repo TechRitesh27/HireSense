@@ -74,4 +74,7 @@ public class HiringDrive extends BaseEntity {
 
     @Column(nullable = false)
     private LocalDate endDate;
+
+    @Column(name = "accepting_applications", nullable = false)
+    private boolean acceptingApplications = true;
 }
