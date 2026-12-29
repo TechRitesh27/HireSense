@@ -14,6 +14,7 @@ public class PublicDriveResponse {
     private UUID hiringDriveId;
     private String title;
     private String companyName;
+    private com.p99softtraining.hiresense.service.BadgeService.Badge companyBadge;
     private String description;
     private String jobDescription;
     private String requiredSkills;

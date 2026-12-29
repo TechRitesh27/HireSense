@@ -43,6 +43,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PublicApplicationController {
 
+    private final com.p99softtraining.hiresense.service.BadgeService badges;
     private final HiringDriveRepository hiringDriveRepository;
     private final CandidateRepository candidateRepository;
     private final EmailVerificationRepository emailVerificationRepository;
@@ -57,17 +58,19 @@ public class PublicApplicationController {
 
     @GetMapping("/drives")
     public ResponseEntity<List<PublicDriveResponse>> getPublishedDrives() {
-        List<PublicDriveResponse> published = hiringDriveRepository.findAll().stream()
+        var drives = hiringDriveRepository.findAll().stream()
                 .filter(d -> d.getStatus() == HiringDriveStatus.ACTIVE && d.isPublishedToBoard())
-                .map(this::toPublicDrive)
                 .toList();
+        var verified = badges.companies(drives.stream().map(d -> d.getCompany().getId()).distinct().toList());
+        var published = drives.stream().map(d -> toPublicDrive(d, verified.get(d.getCompany().getId()))).toList();
         return ResponseEntity.ok(published);
     }
 
     @GetMapping("/drives/{slug}")
     public ResponseEntity<PublicDriveResponse> getPublicDrive(@PathVariable String slug) {
         HiringDrive drive = resolveActivePublicDrive(slug);
-        return ResponseEntity.ok(toPublicDrive(drive));
+        var company = drive.getCompany().getId();
+        return ResponseEntity.ok(toPublicDrive(drive, badges.companies(List.of(company)).get(company)));
     }
 
     @GetMapping("/drives/{slug}/check-email")
@@ -257,11 +260,12 @@ public class PublicApplicationController {
         return drive;
     }
 
-    private PublicDriveResponse toPublicDrive(HiringDrive drive) {
+    private PublicDriveResponse toPublicDrive(HiringDrive drive, com.p99softtraining.hiresense.service.BadgeService.Badge badge) {
         return PublicDriveResponse.builder()
                 .hiringDriveId(drive.getId())
                 .title(drive.getTitle())
                 .companyName(drive.getCompany().getName())
+                .companyBadge(badge)
                 .description(drive.getDescription())
                 .jobDescription(drive.getJobDescription())
                 .requiredSkills(drive.getRequiredSkills())

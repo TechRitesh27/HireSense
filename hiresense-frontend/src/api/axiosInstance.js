@@ -11,7 +11,7 @@ const axiosInstance = axios.create({
 axiosInstance.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('hiresense_token');
-    if (token) {
+    if (token && !config.url?.startsWith('/public/')) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -27,7 +27,7 @@ axiosInstance.interceptors.response.use(
     // 403 means forbidden but authenticated — don't logout, let the caller handle it
     if (error.response?.status === 401) {
       const isLoginEndpoint = error.config?.url?.includes('/auth/login');
-      if (!isLoginEndpoint) {
+      if (!isLoginEndpoint && !error.config?.url?.startsWith('/public/')) {
         localStorage.removeItem('hiresense_token');
         localStorage.removeItem('hiresense_user');
         window.location.href = '/login';

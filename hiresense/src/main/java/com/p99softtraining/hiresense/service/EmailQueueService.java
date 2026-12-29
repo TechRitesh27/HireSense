@@ -66,14 +66,14 @@ public class EmailQueueService {
     }
 
     @Transactional
-    public void enqueueCandidateDecisionEmail(Candidate candidate, CandidateStatus status, String decisionNotes) {
+    public EmailMessage enqueueCandidateDecisionEmail(Candidate candidate, CandidateStatus status, String decisionNotes) {
         if (status != CandidateStatus.SELECTED && status != CandidateStatus.REJECTED) {
-            return;
+            return null;
         }
         if (!hiringEmailsEnabled) {
             log.info("Skipped hiring decision email (HIRING_EMAILS_ENABLED=false) to={} status={}",
                     candidate.getEmail(), status);
-            return;
+            return null;
         }
 
         HiringDrive drive = candidate.getHiringDrive();
@@ -119,7 +119,7 @@ public class EmailQueueService {
             );
         }
 
-        enqueue(
+        return enqueue(
                 drive.getCompany().getId(),
                 candidate.getEmail(),
                 candidateName,
@@ -132,7 +132,7 @@ public class EmailQueueService {
     public void enqueueAccountInviteEmail(User user, String frontendUrl) {
         String companyName = user.getCompany() != null ? user.getCompany().getName() : "HireFlow";
         String activationLink = String.format("%s/activate-account?token=%s&email=%s",
-                frontendUrl, user.getInviteToken(), user.getEmail());
+                frontendUrl, user.getInviteToken(), java.net.URLEncoder.encode(user.getEmail(), java.nio.charset.StandardCharsets.UTF_8));
 
         String subject = String.format("You're invited to %s on HireFlow — Activate your account", companyName);
         String body = String.format(

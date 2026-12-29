@@ -438,24 +438,7 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
                     : aiScore;
             profile.setJdMatchScore(Math.min(100, Math.max(0, finalScore)));
 
-            // Merge any semantic skill matches found by AI from the required skills list
-            if (!required.isEmpty() && aiEval.matchedSkills() != null && !aiEval.matchedSkills().isEmpty()) {
-                Set<String> aiMatchedLower = aiEval.matchedSkills().stream()
-                        .filter(s -> s != null && !s.isBlank())
-                        .map(s -> s.trim().toLowerCase())
-                        .collect(Collectors.toSet());
-                List<String> updatedMatched = new ArrayList<>(matched);
-                List<String> updatedMissing = new ArrayList<>();
-                for (String miss : missing) {
-                    if (aiMatchedLower.contains(miss.trim().toLowerCase())) {
-                        updatedMatched.add(miss);
-                    } else {
-                        updatedMissing.add(miss);
-                    }
-                }
-                matched = updatedMatched;
-                missing = updatedMissing;
-            }
+            // Keep the evidence-based skill lists above. Model suggestions alone cannot establish a match.
         } else if (deterministicScore != null) {
             profile.setJdMatchScore(deterministicScore);
         }

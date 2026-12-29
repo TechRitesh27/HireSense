@@ -1,6 +1,8 @@
 package com.p99softtraining.hiresense.entity;
 
 import com.p99softtraining.hiresense.enums.CandidateStatus;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.p99softtraining.hiresense.dto.CareerDetails;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -61,6 +63,11 @@ public class Candidate extends BaseEntity {
 
     @Column(name = "custom_responses_json", columnDefinition = "TEXT")
     private String customResponsesJson;
+
+    @JsonIgnore
+    @Convert(converter = CareerDetailsConverter.class)
+    @Column(name = "career_details_json", columnDefinition = "TEXT")
+    private CareerDetails career;
 
     @Column(name = "education_json", columnDefinition = "TEXT")
     private String educationJson;

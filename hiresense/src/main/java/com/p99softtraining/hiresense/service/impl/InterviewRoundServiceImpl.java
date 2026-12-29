@@ -1,6 +1,8 @@
 package com.p99softtraining.hiresense.service.impl;
 
 import com.p99softtraining.hiresense.config.CacheConfig;
+import com.p99softtraining.hiresense.repository.AiInterviewSessionRepository;
+import com.p99softtraining.hiresense.enums.SessionStatus;
 import com.p99softtraining.hiresense.dto.request.AutoShortlistRequest;
 import com.p99softtraining.hiresense.dto.request.BulkRoundScoreRequest;
 import com.p99softtraining.hiresense.dto.request.CreateInterviewRoundRequest;
@@ -47,6 +49,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
     private final EvaluationResultRepository evaluationResultRepository;
     private final EmailQueueService emailQueueService;
     private final SecurityService securityService;
+    private final AiInterviewSessionRepository aiSessionRepository;
 
     @Value("${app.frontend.url:http://localhost:3000}")
     private String frontendUrl;
@@ -271,16 +274,17 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
             }
         }
 
-        boolean shouldRejectRemaining = request.getRejectRemaining() != null
-                ? request.getRejectRemaining()
-                : round.isElimination();
-        if (shouldRejectRemaining) {
+        if (Boolean.TRUE.equals(request.getRejectRemaining())) {
+            Set<UUID> scored = evaluationResultRepository
+                    .findByHiringDriveIdAndInterviewRoundIdOrderByTotalScoreDesc(hiringDriveId, roundId)
+                    .stream().filter(r -> r.getTotalScore() != null).map(r -> r.getCandidate().getId())
+                    .collect(java.util.stream.Collectors.toSet());
             List<InterviewRound> allRounds = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(hiringDriveId);
             int minOrder = allRounds.stream().mapToInt(InterviewRound::getRoundOrder).min().orElse(1);
             List<Candidate> eligible = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId).stream()
                     .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getStatus() != CandidateStatus.SELECTED)
                     .filter(c -> isCandidateEligibleForRound(c, round, minOrder))
-                    .filter(c -> !shortlistedSet.contains(c.getId()))
+                    .filter(c -> scored.contains(c.getId()) && !shortlistedSet.contains(c.getId()))
                     .toList();
             for (Candidate dropped : eligible) {
                 dropped.setStatus(CandidateStatus.REJECTED);
@@ -376,7 +380,16 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                         r.setInterviewRound(round);
                         return r;
                     });
-            result.setTotalScore(Math.round(entry.getScore() * 100.0) / 100.0);
+            double reviewedScore = Math.round(entry.getScore() * 100.0) / 100.0;
+            if (round.isAiConducted() || round.getRoundType() == RoundType.AI_INTERVIEW) {
+                var session = aiSessionRepository.findByCandidateIdAndInterviewRoundId(candidate.getId(), roundId)
+                        .filter(s -> s.getStatus() == SessionStatus.COMPLETED)
+                        .orElseThrow(() -> new IllegalArgumentException("Only completed AI interviews can be reviewed."));
+                session.setOverallScore(reviewedScore);
+                session.setAiSummary("The hiring team reviewed the transcript and recorded the overall score.");
+                aiSessionRepository.save(session);
+            }
+            result.setTotalScore(reviewedScore);
             evaluationResultRepository.save(result);
             savedCount++;
         }
@@ -395,12 +408,12 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         }
 
         List<InterviewRound> allRounds = roundRepository.findByHiringDriveIdOrderByRoundOrderAscCreatedAtAsc(hiringDriveId);
-        int minOrder = allRounds.stream().mapToInt(InterviewRound::getRoundOrder).min().orElse(1);
+        boolean firstRound = !allRounds.isEmpty() && allRounds.getFirst().getId().equals(roundId);
 
-        List<Candidate> candidates = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId)
+        List<Candidate> candidates = candidateRepository.findAwaitingParticipation(hiringDriveId, roundId)
                 .stream()
-                .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getEmail() != null && !c.getEmail().isBlank())
-                .filter(c -> isCandidateEligibleForRound(c, round, minOrder))
+                .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getStatus() != CandidateStatus.SELECTED && c.getEmail() != null && !c.getEmail().isBlank())
+                .filter(c -> c.getCurrentRound() == null ? firstRound : c.getCurrentRound().getId().equals(roundId))
                 .toList();
 
         String portalUrl = frontendUrl + "/candidate/dashboard";
@@ -423,7 +436,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
                         .append(round.getMeetingLink()).append("\n");
                 }
                 if (round.getRoundType() == RoundType.ASSESSMENT || round.getRoundType() == RoundType.CODING
-                        || round.isRequiresCodingScreen() || round.isRequiresQuestionScreen()) {
+                        || round.isAiConducted() || round.isRequiresCodingScreen() || round.isRequiresQuestionScreen()) {
                     body.append("Candidate Portal (Start Test): ").append(portalUrl).append("\n");
                 }
             }
@@ -432,14 +445,13 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
             }
             body.append("\nBest regards,\n").append(company.getName()).append(" Hiring Team");
 
-            emailQueueService.enqueueHiringEmail(
-                    c.getId(),
+            if (emailQueueService.enqueueHiringEmail(
+                    company.getId(),
                     c.getEmail(),
                     c.getFullName(),
                     "Invitation: " + round.getName() + " — " + drive.getTitle(),
                     body.toString()
-            );
-            invited++;
+            ) != null) invited++;
         }
         return invited;
     }
@@ -448,7 +460,7 @@ public class InterviewRoundServiceImpl implements InterviewRoundService {
         if (c.getCurrentRound() == null) {
             return round.getRoundOrder() <= minRoundOrder;
         }
-        return round.getRoundOrder() <= c.getCurrentRound().getRoundOrder();
+        return round.getId().equals(c.getCurrentRound().getId());
     }
 
     private HiringDrive resolveCompanyHiringDrive(UUID hiringDriveId, UUID companyId) {

@@ -7,6 +7,8 @@ import com.p99softtraining.hiresense.dto.response.DriveOperationsResponse;
 import com.p99softtraining.hiresense.dto.response.HiringDriveResponse;
 import com.p99softtraining.hiresense.service.HiringDriveService;
 import jakarta.validation.Valid;
+import com.p99softtraining.hiresense.service.DirectoryService;
+import com.p99softtraining.hiresense.enums.HiringDriveStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +36,14 @@ public class HiringDriveController {
                 hiringDriveService.createHiringDrive(request),
                 HttpStatus.CREATED
         );
+    }
+
+    @GetMapping("/page")
+    @PreAuthorize("hasAnyRole('COMPANY_ADMIN', 'INTERVIEWER')")
+    public DirectoryService.Page<HiringDriveResponse> search(@RequestParam(defaultValue="0") int page,
+            @RequestParam(defaultValue="12") int size, @RequestParam(defaultValue="") String q,
+            @RequestParam(required=false) HiringDriveStatus status, @RequestParam(required=false) UUID id) {
+        return hiringDriveService.searchDrives(new DirectoryService.Search(page,size,q),status,id);
     }
 
     @GetMapping

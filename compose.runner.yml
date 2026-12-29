@@ -1,0 +1,12 @@
+# Optional runner engine for the containerized backend. Keep client certificates outside the repository.
+services:
+  backend:
+    environment:
+      DOCKER_HOST: "${CODING_DOCKER_HOST:?Set CODING_DOCKER_HOST to the dedicated runner endpoint}"
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /run/runner-client
+    volumes:
+      - type: bind
+        source: "${CODING_CERT_DIR:?Set CODING_CERT_DIR to your runner client certificate directory}"
+        target: /run/runner-client
+        read_only: true

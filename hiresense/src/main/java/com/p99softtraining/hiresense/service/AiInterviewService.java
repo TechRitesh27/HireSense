@@ -225,21 +225,34 @@ public class AiInterviewService {
                 .toList();
     }
 
+    // Each core question carries equal weight, including any clarification.
+    static Double overallScore(List<AiInterviewTurn> turns, int expected) {
+        if (expected < 1 || turns.isEmpty()) return null;
+        int core = 0;
+        double total = 0;
+        int previous = 0;
+        for (AiInterviewTurn turn : turns) {
+            Integer score = turn.getScoreOutOf10();
+            if (turn.getCandidateAnswer() == null || score == null) return null;
+            if (turn.isFollowup()) {
+                total += (score - previous) / 2.0;
+            } else {
+                core++;
+                previous = score;
+                total += score;
+            }
+        }
+        return core == expected ? Math.round(total * 1000 / core) / 100.0 : null;
+    }
+
     private void finalizeSession(AiInterviewSession session) {
         List<AiInterviewTurn> turns = turnRepository.findByAiSessionIdOrderByTurnOrderAsc(session.getId());
-        List<AiInterviewTurn> answered = turns.stream()
-                .filter(t -> t.getScoreOutOf10() != null)
-                .toList();
-
-        double pct = answered.isEmpty()
-                ? 0.0
-                : Math.round(answered.stream().mapToInt(AiInterviewTurn::getScoreOutOf10).average().orElse(0.0) * 10.0 * 100.0) / 100.0;
-
-        String summary = engineService.generateExecutiveSummary(
-                session.getCandidate().getFullName(),
-                session.getHiringDrive().getTitle(),
-                turns
-        );
+        Double pct = overallScore(turns, session.getTotalQuestions());
+        long answered = turns.stream().filter(t -> t.getCandidateAnswer() != null).count();
+        String summary = pct == null
+                ? "Review needed. The interview ended early or an answer could not be scored. No overall score was assigned."
+                : "Completed " + session.getTotalQuestions() + " core questions with "
+                    + (answered - session.getTotalQuestions()) + " follow-ups. See the transcript for evidence and feedback.";
 
         session.setOverallScore(pct);
         session.setAiSummary(summary);
@@ -247,21 +260,23 @@ public class AiInterviewService {
         session.setCompletedAt(LocalDateTime.now());
         sessionRepository.save(session);
 
-        // Persist EvaluationResult for Rankings & Global Points
-        EvaluationResult result = evaluationResultRepository
-                .findByCandidateIdAndHiringDriveIdAndInterviewRoundId(
-                        session.getCandidate().getId(),
-                        session.getHiringDrive().getId(),
-                        session.getInterviewRound().getId())
-                .orElseGet(() -> {
-                    EvaluationResult er = new EvaluationResult();
-                    er.setHiringDrive(session.getHiringDrive());
-                    er.setInterviewRound(session.getInterviewRound());
-                    er.setCandidate(session.getCandidate());
-                    return er;
-                });
-        result.setTotalScore(pct);
-        evaluationResultRepository.save(result);
+        if (pct != null) {
+            // Persist EvaluationResult for Rankings & Global Points
+            EvaluationResult result = evaluationResultRepository
+                    .findByCandidateIdAndHiringDriveIdAndInterviewRoundId(
+                            session.getCandidate().getId(),
+                            session.getHiringDrive().getId(),
+                            session.getInterviewRound().getId())
+                    .orElseGet(() -> {
+                        EvaluationResult er = new EvaluationResult();
+                        er.setHiringDrive(session.getHiringDrive());
+                        er.setInterviewRound(session.getInterviewRound());
+                        er.setCandidate(session.getCandidate());
+                        return er;
+                    });
+            result.setTotalScore(pct);
+            evaluationResultRepository.save(result);
+        }
 
         Candidate cand = session.getCandidate();
         if (cand.getStatus() != CandidateStatus.SELECTED && cand.getStatus() != CandidateStatus.REJECTED) {

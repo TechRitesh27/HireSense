@@ -46,7 +46,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +71,8 @@ public class CandidateServiceImpl implements CandidateService {
     private final CandidateMapper candidateMapper;
     private final List<CandidateFileParser> fileParsers;
     private final List<SpreadsheetDownloader> spreadsheetDownloaders;
+
+    private final com.p99softtraining.hiresense.service.BadgeService badges;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -505,6 +506,9 @@ public class CandidateServiceImpl implements CandidateService {
         resp.put("currentRole", mapped.getCurrentRole());
         resp.put("experiences", mapped.getExperiences() != null ? mapped.getExperiences() : List.of());
         resp.put("educations", mapped.getEducations() != null ? mapped.getEducations() : List.of());
+        resp.put("career", candidate.getCareer());
+        resp.put("identityBadge", badges.sharedIdentity(candidateId, securityService.getCurrentUserCompany().getId()));
+        resp.put("requiredSkills",drive.getRequiredSkills());
         resp.put("atsScore", atsScore);
         resp.put("currentRoundName", candidate.getCurrentRound() != null ? candidate.getCurrentRound().getName() : null);
         resp.put("eliminatedRoundName", candidate.getEliminatedRoundName());
@@ -570,54 +574,41 @@ public class CandidateServiceImpl implements CandidateService {
             boolean sendEmail
     ) {
         HiringDrive drive = getCompanyHiringDrive(hiringDriveId);
-        InterviewRound targetRound = null;
-        if (targetRoundId != null) {
-            targetRound = roundRepository.findById(targetRoundId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Target round not found"));
-            if (!targetRound.getHiringDrive().getId().equals(hiringDriveId)) {
-                throw new ResourceNotFoundException("Target round not found");
-            }
-        }
+        if (targetRoundId == null) throw new IllegalArgumentException("Choose the round to move candidates to.");
+        if (minAtsScore != null && (minAtsScore < 0 || minAtsScore > 100))
+            throw new IllegalArgumentException("Enter a minimum match between 0 and 100.");
+        if (rejectBelow && (minAtsScore == null || minAtsScore < 1))
+            throw new IllegalArgumentException("Set a minimum match before rejecting anyone.");
+        if (topN != null && topN < 1) throw new IllegalArgumentException("Enter a positive shortlist size.");
+        var targetRound = roundRepository.findById(targetRoundId)
+                .filter(r -> !r.isDeleted() && r.getHiringDrive().getId().equals(hiringDriveId))
+                .orElseThrow(() -> new ResourceNotFoundException("Choose a round from this drive."));
 
-        List<Candidate> active = candidateRepository.findByHiringDriveIdOrderByCreatedAtDesc(hiringDriveId).stream()
-                .filter(c -> c.getStatus() != CandidateStatus.REJECTED && c.getStatus() != CandidateStatus.SELECTED)
-                .toList();
-
-        Map<UUID, Integer> atsMap = new LinkedHashMap<>();
-        for (Candidate c : active) {
-            Integer s = profileRepository.findByCandidateId(c.getId()).map(CandidateProfile::getJdMatchScore).orElse(null);
-            atsMap.put(c.getId(), s != null ? s : -1);
-        }
-
-        List<Candidate> sorted = active.stream()
-                .sorted(Comparator.comparingInt((Candidate c) -> atsMap.get(c.getId())).reversed())
-                .toList();
-
+        // One joined query excludes unscored or already active applications. A limit never
+        // separates tied scores or changes the outcome for those below the shortlist.
         List<Candidate> passed = new ArrayList<>();
         List<Candidate> failed = new ArrayList<>();
-        for (Candidate c : sorted) {
-            int score = atsMap.get(c.getId());
-            boolean meetsMin = minAtsScore == null || score >= minAtsScore;
-            boolean withinTop = topN == null || passed.size() < topN;
-            if (meetsMin && withinTop && score >= 0) {
-                passed.add(c);
-            } else {
-                failed.add(c);
+        Integer boundary = null;
+        for (var row : candidateRepository.lockForScreening(hiringDriveId)) {
+            var candidate = (Candidate) row[0];
+            int score = (Integer) row[1];
+            if (minAtsScore != null && score < minAtsScore) {
+                if (rejectBelow) failed.add(candidate);
+            } else if (boundary == null || score == boundary) {
+                passed.add(candidate);
+                if (topN != null && passed.size() == topN) boundary = score;
             }
         }
 
         int advanced = 0;
         for (Candidate c : passed) {
-            if (targetRound != null) {
-                c.setCurrentRound(targetRound);
-                candidateRepository.save(c);
-            }
+            c.setCurrentRound(targetRound);
             advanced++;
-            if (sendEmail && targetRound != null && c.getEmail() != null && !c.getEmail().isBlank()) {
+            if (sendEmail && c.getEmail() != null && !c.getEmail().isBlank()) {
                 emailQueueService.enqueueHiringEmail(
                         c.getId(), c.getEmail(), c.getFullName(),
                         "Shortlisted for " + targetRound.getName() + " — " + drive.getTitle(),
-                        "Hi " + c.getFullName() + ",\n\nBased on your profile & ATS screening for " + drive.getTitle() +
+                        "Hi " + c.getFullName() + ",\n\nAfter reviewing your application for " + drive.getTitle() +
                                 " at " + drive.getCompany().getName() + ", you have been shortlisted for " + targetRound.getName() +
                                 ".\n\nBest regards,\n" + drive.getCompany().getName() + " Hiring Team"
                 );
@@ -628,8 +619,8 @@ public class CandidateServiceImpl implements CandidateService {
         if (rejectBelow) {
             for (Candidate c : failed) {
                 c.setStatus(CandidateStatus.REJECTED);
-                c.setEliminatedRoundName("ATS Screening");
-                c.setDecisionNotes("Did not meet ATS screening criteria.");
+                c.setEliminatedRoundName("Resume review");
+                c.setDecisionNotes("Your resume match score was below the minimum for this role.");
                 candidateRepository.save(c);
                 rejected++;
                 if (sendEmail && c.getEmail() != null && !c.getEmail().isBlank()) {

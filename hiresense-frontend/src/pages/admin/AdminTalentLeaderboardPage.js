@@ -1,9 +1,10 @@
+import { MedalLabel } from '../../components/ui/Achievements';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Avatar, Box, Button, Card, CardContent, Chip,
   Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, MenuItem,
   Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  TextField, Tooltip, Typography,
+  TextField, Typography,
 } from '@mui/material';
 import { EmojiEvents, PersonAdd, Refresh, Search, WorkspacePremium } from '@mui/icons-material';
 import AdminLayout from '../../components/AdminLayout';
@@ -188,9 +189,7 @@ function AdminTalentLeaderboardPage() {
                       <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
                         {c.medals?.length > 0 ? (
                           c.medals.map((m) => (
-                            <Tooltip key={m.code} title={m.description}>
-                              <Chip label={m.title} size="small" color={m.tier || 'default'} variant="outlined" />
-                            </Tooltip>
+                            <MedalLabel key={m.code} goal={m} />
                           ))
                         ) : (
                           <Typography variant="caption" color="text.secondary">Building track record</Typography>

@@ -2,6 +2,7 @@ package com.p99softtraining.hiresense.service.impl;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.p99softtraining.hiresense.service.DirectoryService;
 import com.p99softtraining.hiresense.config.CacheConfig;
 import com.p99softtraining.hiresense.dto.CustomFormField;
 import com.p99softtraining.hiresense.dto.request.CreateHiringDriveRequest;
@@ -60,6 +61,7 @@ public class HiringDriveServiceImpl implements HiringDriveService {
     private final CreditTransactionRepository creditTransactionRepository;
     private final UserRepository userRepository;
     private final CandidateRepository candidateRepository;
+    private final DirectoryService directory;
     private final InterviewSessionRepository sessionRepository;
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -123,6 +125,12 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         creditTransactionRepository.save(tx);
 
         return mapHiringDrive(savedDrive);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DirectoryService.Page<HiringDriveResponse> searchDrives(DirectoryService.Search search, HiringDriveStatus status, UUID id) {
+        return directory.drives(search, status, id).map(this::mapHiringDrive);
     }
 
     @Override

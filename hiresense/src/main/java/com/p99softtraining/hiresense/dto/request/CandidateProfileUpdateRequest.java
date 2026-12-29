@@ -1,5 +1,7 @@
 package com.p99softtraining.hiresense.dto.request;
 
+import com.p99softtraining.hiresense.dto.CareerDetails;
+import jakarta.validation.Valid;
 import com.p99softtraining.hiresense.dto.EducationEntry;
 import com.p99softtraining.hiresense.dto.ExperienceEntry;
 import jakarta.validation.constraints.Max;
@@ -19,6 +21,9 @@ public class CandidateProfileUpdateRequest {
 
     @Pattern(regexp = "^$|^[+]?[0-9\\s\\-()]{7,15}$", message = "Enter a valid phone number (7-15 digits)")
     private String phone;
+
+    @Valid
+    private CareerDetails career;
 
     private String experienceType = "FRESHER";
 

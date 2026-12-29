@@ -1,6 +1,10 @@
 package com.p99softtraining.hiresense.exception;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -31,9 +35,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<String> handleValidationErrors(MethodArgumentNotValidException ex) {
         String message = ex.getBindingResult().getFieldErrors().stream()
-                .map(err -> err.getField() + ": " + err.getDefaultMessage())
-                .collect(Collectors.joining("; "));
-        return new ResponseEntity<>(message.isBlank() ? "Validation failed" : message, HttpStatus.BAD_REQUEST);
+                .map(err -> err.getDefaultMessage())
+                .collect(Collectors.joining(". "));
+        return new ResponseEntity<>(message.isBlank() ? "Check the highlighted fields and try again." : message, HttpStatus.BAD_REQUEST);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -47,7 +51,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<String> handleBadCredentials(
             BadCredentialsException ex
     ) {
-        return new ResponseEntity<>("Invalid credentials", HttpStatus.UNAUTHORIZED);
+        return new ResponseEntity<>("Check your email and password and try again.", HttpStatus.UNAUTHORIZED);
     }
 
     @ExceptionHandler(ResumeDownloadException.class)
@@ -77,7 +81,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<String> handleAccessDenied(AccessDeniedException ex) {
-        return new ResponseEntity<>(ex.getMessage(), HttpStatus.FORBIDDEN);
+        return new ResponseEntity<>("You do not have permission to do that.", HttpStatus.FORBIDDEN);
     }
 
     @ExceptionHandler(OtpCooldownException.class)
@@ -93,12 +97,29 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(ex.getMessage(), HttpStatus.CONFLICT);
     }
 
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class})
+    public ResponseEntity<String> invalidInput() {
+        return ResponseEntity.badRequest().body("Check the values you entered and try again.");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<String> tooLarge() {
+        return ResponseEntity.status(413).body("The file is too large. Choose a smaller file.");
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<String> dataFailure(DataAccessException ex) {
+        return failure(ex, HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
     @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<String> handleRuntimeException(
-            RuntimeException ex
-    ) {
-        // Unwrap the cause message for user-facing errors (e.g. spreadsheet import failures)
-        String message = ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage();
-        return new ResponseEntity<>(message, HttpStatus.BAD_REQUEST);
+    public ResponseEntity<String> handleRuntimeException(RuntimeException ex) {
+        return failure(ex, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    private ResponseEntity<String> failure(Exception ex, HttpStatus status) {
+        String reference = java.util.UUID.randomUUID().toString().substring(0, 8);
+        org.slf4j.LoggerFactory.getLogger(getClass()).error("Request failed [{}]", reference, ex);
+        return ResponseEntity.status(status).body("We could not complete your request. Please try again later. Reference " + reference);
     }
 }

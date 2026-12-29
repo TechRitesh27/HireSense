@@ -74,6 +74,36 @@ class CandidateServiceImplTest {
 
     private CandidateServiceImpl candidateService;
 
+    @Test
+    void screeningKeepsTiesAndDoesNotRejectPassingCandidatesOutsideTheLimit() {
+        var company = new Company();
+        company.setId(UUID.randomUUID());
+        var drive = new HiringDrive();
+        drive.setId(UUID.randomUUID());
+        drive.setCompany(company);
+        var round = new com.p99softtraining.hiresense.entity.InterviewRound();
+        round.setId(UUID.randomUUID());
+        round.setHiringDrive(drive);
+        when(securityService.getCurrentUserCompany()).thenReturn(company);
+        when(hiringDriveRepository.findById(drive.getId())).thenReturn(Optional.of(drive));
+        when(roundRepository.findById(round.getId())).thenReturn(Optional.of(round));
+        var tie1 = new Candidate();
+        var tie2 = new Candidate();
+        var outside = new Candidate();
+        var below = new Candidate();
+        when(candidateRepository.lockForScreening(drive.getId())).thenReturn(List.of(
+                new Object[]{tie1,90}, new Object[]{tie2,90}, new Object[]{outside,80}, new Object[]{below,60}));
+        var result = candidateService.bulkAtsFilter(drive.getId(),70,1,round.getId(),true,false);
+        assertEquals(2, result.get("advancedCount"));
+        assertEquals(1, result.get("rejectedCount"));
+        assertSame(round,tie1.getCurrentRound());
+        assertSame(round,tie2.getCurrentRound());
+        assertNull(outside.getCurrentRound());
+        assertNull(outside.getStatus());
+        assertEquals("REJECTED",below.getStatus().name());
+        verifyNoInteractions(emailQueueService);
+    }
+
     @BeforeEach
     void setUp() {
         candidateService = new CandidateServiceImpl(
@@ -92,7 +122,8 @@ class CandidateServiceImplTest {
                 resumeIntelligenceService,
                 candidateMapper,
                 List.of(fileParser),
-                List.of(spreadsheetDownloader)
+                List.of(spreadsheetDownloader),
+                org.mockito.Mockito.mock(com.p99softtraining.hiresense.service.BadgeService.class)
         );
     }
 

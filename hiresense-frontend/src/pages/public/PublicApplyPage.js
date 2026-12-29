@@ -1,3 +1,7 @@
+import VerifiedBadge from '../../components/ui/VerifiedBadge';
+import CareerSummary from '../../components/ui/CareerSummary';
+import { hasCareer } from '../../utils/career';
+import { friendlyError } from '../../utils/friendlyError';
 import React, { useEffect, useState } from 'react';
 import {
   Box,
@@ -8,7 +12,7 @@ import {
   Button,
   Alert,
   Stack,
-  Chip,
+  Chip, Checkbox, FormControlLabel,
   Divider,
   Tabs,
   Tab,
@@ -34,11 +38,16 @@ import { tokens } from '../../theme/theme';
 function PublicApplyPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, role } = useAuth();
+  const { isAuthenticated, role, user } = useAuth();
   const isCandidateLoggedIn = isAuthenticated && role === 'CANDIDATE';
 
+  const [identityBadge, setIdentityBadge] = useState(null);
+  const [shareIdentity, setShareIdentity] = useState(false);
+  const [career, setCareer] = useState(null);
+  const [includeCareer, setIncludeCareer] = useState(false);
   const [drive, setDrive] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -84,6 +93,11 @@ function PublicApplyPage() {
     const load = async () => {
       try {
         setLoading(true);
+        setLoadError('');
+        setIncludeCareer(false);
+        setShareIdentity(false);
+        setIdentityBadge(null);
+        setCareer(null);
         const res = await getPublicDrive(slug);
         setDrive(res.data);
 
@@ -91,6 +105,8 @@ function PublicApplyPage() {
           try {
             const profRes = await getMyCandidateProfile();
             const p = profRes.data;
+            setCareer(p.career || null);
+            setIdentityBadge(p.identityBadge || null);
             setEmail(p.email || '');
             setExperienceType(p.experienceType || 'FRESHER');
             if (p.resumeUrl) {
@@ -121,21 +137,22 @@ function PublicApplyPage() {
                 // Ignore check failure; backend apply still enforces uniqueness
               }
             }
-            setOtpMessage('Signed in! Your saved profile & resume have been pre-filled (no OTP needed).');
+            setOtpMessage('We filled in your saved details. Review them before you apply.');
           } catch {
-            // Fallback to manual entry if profile fetch fails
+            setEmail(user?.email || '');
+            setSubmitError('We could not load your saved details. You can still enter them below.');
           }
         }
       } catch (err) {
         setLoadError(
-          err.response?.data || 'This hiring drive is not available or is no longer accepting applications.'
+          friendlyError(err, 'We could not load this job. Please try again.')
         );
       } finally {
         setLoading(false);
       }
     };
     load();
-  }, [slug, isCandidateLoggedIn, reset]);
+  }, [slug, isCandidateLoggedIn, reset, attempt, user?.email]);
 
   useEffect(() => {
     if (otpCooldown <= 0) return;
@@ -195,7 +212,7 @@ function PublicApplyPage() {
       }
       const res = await sendApplicantOtp(email.trim(), slug);
       setOtpSent(true);
-      setOtpMessage(res.data?.message || '6-digit OTP sent to your email.');
+      setOtpMessage('Check your email for a six-digit code.');
       if (res.data?.resendAfterSeconds) {
         setOtpCooldown(Number(res.data.resendAfterSeconds));
       }
@@ -207,7 +224,7 @@ function PublicApplyPage() {
       if (data?.resendAfterSeconds) {
         setOtpCooldown(Number(data.resendAfterSeconds));
       }
-      setSubmitError(data?.message || data || 'Failed to send verification OTP.');
+      setSubmitError(friendlyError(err, 'We could not send the code. Please try again.'));
     } finally {
       setSendingOtp(false);
     }
@@ -215,7 +232,7 @@ function PublicApplyPage() {
 
   const handleVerifyOtp = async () => {
     if (!REGEX.OTP.test(otpCode.trim())) {
-      setSubmitError('OTP must be exactly 6 digits.');
+      setSubmitError('Enter the six digits from your email.');
       return;
     }
     setVerifyingOtp(true);
@@ -225,7 +242,7 @@ function PublicApplyPage() {
       setVerificationToken(res.data.verificationToken);
       setOtpMessage('Email verified! Complete your application below.');
     } catch (err) {
-      setSubmitError(err.response?.data || 'Invalid or expired OTP.');
+      setSubmitError(friendlyError(err, 'Check the code or request a new one.'));
     } finally {
       setVerifyingOtp(false);
     }
@@ -244,7 +261,7 @@ function PublicApplyPage() {
       setUploadedFileName(res.data.fileName || file.name);
       setIsFreshUpload(true);
     } catch (err) {
-      setSubmitError(err.response?.data || 'Failed to upload resume. Only PDF or DOCX up to 5MB is allowed.');
+      setSubmitError(friendlyError(err, 'Choose a PDF or DOCX file up to 5 MB and try again.'));
     } finally {
       setUploadingResume(false);
       e.target.value = '';
@@ -273,7 +290,7 @@ function PublicApplyPage() {
 
   const onSubmit = async (data) => {
     if (!formUnlocked) {
-      setSubmitError('Please verify your email with the 6-digit OTP first.');
+      setSubmitError('Enter the six-digit code from your email first.');
       return;
     }
 
@@ -342,14 +359,16 @@ function PublicApplyPage() {
         customResponses,
       };
       if (isCandidateLoggedIn) {
+        if (identityBadge && shareIdentity) payload.shareIdentity = true;
+        if (includeCareer && hasCareer(career)) payload.career = career;
         await applyAuthenticated(slug, payload);
       } else {
         await submitPublicApplication(slug, payload);
       }
       setSubmitted(true);
     } catch (err) {
-      const errMsg = err.response?.data?.message || err.response?.data || 'Failed to submit application. Please check your details.';
-      setSubmitError(typeof errMsg === 'string' ? errMsg : 'Failed to submit application. Please check your details.');
+      const errMsg = friendlyError(err, 'We could not submit your application. Check your details and try again.');
+      setSubmitError(errMsg);
       if (typeof errMsg === 'string' && /verif|expired|otp/i.test(errMsg)) {
         setVerificationToken('');
         setOtpSent(false);
@@ -365,7 +384,7 @@ function PublicApplyPage() {
     return (
       <Box sx={{ minHeight: '100vh', bgcolor: tokens.bg, py: 5, px: 2 }}>
         <Box sx={{ maxWidth: 680, mx: 'auto' }}>
-          <PageLoader variant="detail" message="Loading hiring drive details..." />
+          <PageLoader variant="detail" message="Loading job details..." />
         </Box>
       </Box>
     );
@@ -378,9 +397,9 @@ function PublicApplyPage() {
           <Button
             size="small"
             startIcon={<ArrowBack />}
-            onClick={() => navigate(isCandidateLoggedIn ? '/candidate/dashboard' : '/')}
+            onClick={() => navigate(isCandidateLoggedIn ? '/candidate/dashboard?tab=jobs' : '/')}
           >
-            {isCandidateLoggedIn ? 'Back to Candidate Portal' : 'All Hiring Posts'}
+            {isCandidateLoggedIn ? 'Back to jobs' : 'All jobs'}
           </Button>
           <Typography variant="subtitle1" fontWeight={700}>HireFlow</Typography>
         </Box>
@@ -388,18 +407,18 @@ function PublicApplyPage() {
         {loadError ? (
           <Card variant="outlined" sx={{ borderRadius: 3 }}>
             <CardContent sx={{ p: { xs: 3, sm: 4 }, textAlign: 'center' }}>
-              <Chip label="Applications Closed" color="warning" size="small" sx={{ mb: 1.5, fontWeight: 600 }} />
               <Typography variant="h6" fontWeight={700} gutterBottom>
-                This Hiring Drive Is No Longer Accepting Applications
+                We could not open this job
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
                 {loadError}
               </Typography>
+              <Button sx={{ mr: 1 }} onClick={() => setAttempt(n => n + 1)}>Try again</Button>
               <Button
                 variant="contained"
-                onClick={() => navigate(isCandidateLoggedIn ? '/candidate/dashboard' : '/')}
+                onClick={() => navigate(isCandidateLoggedIn ? '/candidate/dashboard?tab=jobs' : '/')}
               >
-                {isCandidateLoggedIn ? 'Return to Candidate Portal' : 'Browse Open Positions'}
+                Browse jobs
               </Button>
             </CardContent>
           </Card>
@@ -411,13 +430,13 @@ function PublicApplyPage() {
                 Already Applied
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                You have already submitted an application for <b>{drive.postTitle || drive.title}</b> at <b>{drive.companyName}</b> with <b>{email}</b>. Re-applying for the same job posting is not allowed.
+                You have already submitted an application for <b>{drive.postTitle || drive.title}</b> at <b>{drive.companyName}</b> with <b>{email}</b>. You can track its progress in Applications.
               </Typography>
               <Button
                 variant="contained"
                 onClick={() => navigate('/candidate/dashboard')}
               >
-                Go to Candidate Portal
+                View applications
               </Button>
             </CardContent>
           </Card>
@@ -435,7 +454,7 @@ function PublicApplyPage() {
                 variant="contained"
                 onClick={() => navigate(isCandidateLoggedIn ? '/candidate/dashboard' : '/register?tab=candidate')}
               >
-                {isCandidateLoggedIn ? 'Go to Candidate Portal' : 'Open Candidate Portal'}
+                {isCandidateLoggedIn ? 'View applications' : 'Create an account'}
               </Button>
             </CardContent>
           </Card>
@@ -444,7 +463,7 @@ function PublicApplyPage() {
             <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
                 <Typography variant="overline" color="text.secondary">
-                  {drive.companyName}
+                  {drive.companyName} <VerifiedBadge badge={drive.companyBadge} />
                 </Typography>
                 {drive.employmentType && <Chip label={drive.employmentType} size="small" variant="outlined" />}
               </Box>
@@ -514,7 +533,7 @@ function PublicApplyPage() {
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
                     <VerifiedUser fontSize="small" color={verificationToken ? 'success' : 'action'} />
                     <Typography variant="subtitle2" fontWeight={600}>
-                      Step 1: Verify Your Email with 6-Digit OTP
+                      Verify your email
                     </Typography>
                   </Box>
                   <Stack spacing={1.5}>
@@ -545,17 +564,17 @@ function PublicApplyPage() {
                           : sendingOtp
                           ? 'Sending...'
                           : otpCooldown > 0
-                          ? `Resend OTP (${otpCooldown}s)`
+                          ? `Resend code (${otpCooldown}s)`
                           : otpSent
-                          ? 'Resend OTP'
-                          : 'Send OTP'}
+                          ? 'Resend code'
+                          : 'Send code'}
                       </Button>
                     </Stack>
 
                     {otpSent && !verificationToken && (
                       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                         <TextField
-                          label="Enter 6-Digit OTP"
+                          label="Six-digit code"
                           size="small"
                           fullWidth
                           placeholder="e.g. 123456"
@@ -569,7 +588,7 @@ function PublicApplyPage() {
                           onClick={handleVerifyOtp}
                           sx={{ whiteSpace: 'nowrap' }}
                         >
-                          {verifyingOtp ? 'Verifying...' : 'Verify OTP'}
+                          {verifyingOtp ? 'Verifying...' : 'Verify code'}
                         </Button>
                       </Stack>
                     )}
@@ -580,8 +599,22 @@ function PublicApplyPage() {
               {/* Step 2: Application Form */}
               <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
                 <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
-                  {isCandidateLoggedIn ? 'Review Pre-Filled Details & Submit' : 'Step 2: Application Details'}
+                  {isCandidateLoggedIn ? 'Review your details' : 'Your application'}
                 </Typography>
+                {isCandidateLoggedIn && identityBadge && Date.parse(identityBadge.expiresAt) > Date.now() &&
+                  <Box mb={2}>
+                    <VerifiedBadge badge={identityBadge} />
+                    <FormControlLabel control={<Checkbox checked={shareIdentity} onChange={e => setShareIdentity(e.target.checked)} />}
+                      label="Share my identity badge with this application" />
+                    <Typography variant="body2" color="text.secondary">Use your verified name. You can stop sharing from your profile.</Typography>
+                  </Box>}
+                {isCandidateLoggedIn && hasCareer(career) && <Box sx={{ p:2, mb:2, borderRadius:2, border:1, borderColor:'divider', bgcolor:'background.default' }}>
+                  <Typography variant="subtitle2" fontWeight={700} mb={1}>Your saved career details</Typography>
+                  <CareerSummary career={career} requiredSkills={drive.requiredSkills} />
+                  <FormControlLabel sx={{mt:1}} control={<Checkbox checked={includeCareer} onChange={e=>setIncludeCareer(e.target.checked)} />}
+                    label="Include these career details with this application" />
+                  <Typography variant="body2" color="text.secondary">Only this hiring team receives a copy if you check the box. Later profile edits will not change this application.</Typography>
+                </Box>}
 
                 <Tabs
                   value={experienceType}
@@ -650,7 +683,7 @@ function PublicApplyPage() {
                         disabled={alreadyApplied}
                         onClick={() => setResumeMode((m) => (m === 'upload' ? 'url' : 'upload'))}
                       >
-                        {resumeMode === 'upload' ? 'Or paste a URL instead' : 'Or upload a file instead'}
+                        {resumeMode === 'upload' ? 'Use a link' : 'Upload a file'}
                       </Button>
                     </Box>
 
@@ -705,7 +738,7 @@ function PublicApplyPage() {
                       </Box>
                     ) : (
                       <TextField
-                        label="Resume Link (Google Drive / OneDrive / Public PDF URL)"
+                        label="Public link to your resume"
                         fullWidth
                         size="small"
                         disabled={alreadyApplied}
@@ -725,7 +758,7 @@ function PublicApplyPage() {
                   </Button>
                   {!formUnlocked && !alreadyApplied && (
                     <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block' }}>
-                      Complete email OTP verification above to submit your application.
+                      Verify your email above to submit your application.
                     </Typography>
                   )}
                 </Stack>

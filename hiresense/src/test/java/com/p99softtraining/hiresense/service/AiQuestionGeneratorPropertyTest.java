@@ -26,13 +26,6 @@ import static org.mockito.Mockito.when;
  * secondarySkills, difficulty, count)}, every {@code skill} value in the returned questions
  * is contained in {@code primarySkills ∪ secondarySkills}.
  *
- * <p>Design note: {@code AiQuestionGenerator} does NOT enforce the skill-subset constraint
- * at the code level — it only filters blank {@code questionText} and null
- * {@code difficultyLevel}.  The LLM is the authoritative source of {@code skill} values.
- * This test therefore stubs the ChatClient to return questions whose skills are drawn
- * entirely from the input union, and asserts that the generator passes them through
- * unmodified (i.e., it does not introduce or mangle any skill values).
- *
  * <p>**Validates: Requirements 3.10**
  */
 class AiQuestionGeneratorPropertyTest {
@@ -86,17 +79,10 @@ class AiQuestionGeneratorPropertyTest {
                 );
     }
 
-    /**
-     * P5 — adversarial variant: documents that if the LLM returns a question whose skill
-     * is NOT in the union, the generator passes it through (P5 violation comes from the LLM,
-     * not from a code bug in the generator).  This test asserts the generator makes no
-     * additional filtering and the out-of-union skill appears in the output.
-     *
-     * **Validates: Requirements 3.10** (documents known limitation)
-     */
+    // A model response outside the supplied skill set must be replaced.
     @Property(tries = 50)
     @Report(Reporting.GENERATED)
-    void generatorPassesThroughOutOfUnionSkillsFromLlm(
+    void generatorRejectsOutOfUnionSkillsFromLlm(
             @ForAll("nonEmptyAlphaSkillLists") List<String> primarySkills,
             @ForAll DifficultyLevel difficulty
     ) {
@@ -119,14 +105,8 @@ class AiQuestionGeneratorPropertyTest {
 
         List<GeneratedQuestion> result = generator.generate(primarySkills, List.of(), difficulty, 1);
 
-        // The generator does NOT filter out-of-union skills — document this as a known limitation.
-        // P5 compliance depends on the LLM honouring its system prompt, not on code-level filtering.
-        assertThat(result)
-                .as("Generator passes through LLM output without skill filtering; " +
-                    "P5 compliance is LLM contract, not code enforcement")
-                .hasSize(1);
-        assertThat(result.get(0).skill())
-                .isEqualTo(outOfUnionSkill);
+        assertThat(result).hasSize(1);
+        assertThat(primarySkills).contains(result.get(0).skill());
     }
 
     // -------------------------------------------------------------------------

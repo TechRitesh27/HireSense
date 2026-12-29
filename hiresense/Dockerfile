@@ -1,4 +1,4 @@
-# ── Stage 1: Build ──────────────────────────────────────────────────────────
+# Build the Spring application
 FROM maven:3.9.6-eclipse-temurin-21 AS builder
 
 WORKDIR /app
@@ -11,12 +11,9 @@ RUN mvn dependency:go-offline -B
 COPY src ./src
 RUN mvn package -DskipTests -B
 
-# ── Stage 2: Runtime (JDK + Python + Node + G++ for candidate code runner) ───
-FROM eclipse-temurin:21-jdk-jammy
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 nodejs g++ && \
-    rm -rf /var/lib/apt/lists/*
+# The API only orchestrates tests. Compilers run in separate containers.
+FROM eclipse-temurin:21-jre-jammy
+COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
 
 WORKDIR /app
 

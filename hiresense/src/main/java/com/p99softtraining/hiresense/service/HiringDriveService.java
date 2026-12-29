@@ -15,6 +15,9 @@ public interface HiringDriveService {
 
     List<HiringDriveResponse> getHiringDrivesForCurrentCompany();
 
+    DirectoryService.Page<HiringDriveResponse> searchDrives(DirectoryService.Search search,
+            com.p99softtraining.hiresense.enums.HiringDriveStatus status, UUID id);
+
     HiringDriveResponse updateStatus(UUID hiringDriveId, UpdateHiringDriveStatusRequest request);
 
     HiringDriveResponse updateAcceptingApplications(UUID hiringDriveId, boolean accepting);

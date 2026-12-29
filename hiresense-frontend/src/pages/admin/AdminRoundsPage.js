@@ -1,3 +1,5 @@
+import { newProblem, TestEditor, AnswerReview } from '../../components/admin/CodingAssessment';
+import { friendlyError } from '../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Button, Card, CardContent, Chip, Stack, Alert,
@@ -8,7 +10,7 @@ import {
 } from '@mui/material';
 import { Add, MeetingRoom, Email, Videocam, LocationOn, Edit, DeleteOutline, AutoAwesome, Code, PersonAddAlt } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { DriveNavHeader, ConfirmActionDialog, PageLoader } from '../../components/ui';
 import { ToastBridge } from '../../context/ToastContext';
@@ -42,12 +44,17 @@ const DEFAULT_CAPABILITIES = {
 
 function AdminRoundsPage() {
   const { hiringDriveId } = useParams();
+  const navigate = useNavigate();
+  const [inviteTarget, setInviteTarget] = useState(null);
+  const [loadingTest, setLoadingTest] = useState(false);
+  const [testError, setTestError] = useState('');
 
   const [rounds, setRounds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingScores, setLoadingScores] = useState(false);
   const [scoreRound, setScoreRound] = useState(null);
   const [driveCandidates, setDriveCandidates] = useState([]);
   const [scoreInputs, setScoreInputs] = useState({});
@@ -96,7 +103,7 @@ function AdminRoundsPage() {
     defaultValues: {
       roundType: 'TECHNICAL',
       deliveryMode: 'ONLINE',
-      isElimination: true,
+      isElimination: false,
       ...DEFAULT_CAPABILITIES.TECHNICAL,
       meetingLink: '',
       venueAddress: '',
@@ -139,7 +146,7 @@ function AdminRoundsPage() {
       deliveryMode: 'ONLINE',
       roundOrder: rounds.length + 1,
       cutoffScore: 0,
-      isElimination: true,
+      isElimination: false,
       ...DEFAULT_CAPABILITIES.TECHNICAL,
       meetingLink: '',
       venueAddress: '',
@@ -218,7 +225,12 @@ function AdminRoundsPage() {
       } else {
         const createdRes = await createRound(hiringDriveId, payload);
         const created = createdRes.data;
-        setNewlyCreatedRound(created);
+        if (['ASSESSMENT', 'CODING'].includes(created.roundType)) {
+          setNewlyCreatedRound(null);
+          openTestBuilder(created);
+        } else {
+          setNewlyCreatedRound(created);
+        }
         setScoreSuccess(`Created round "${data.name}". Follow the next steps below to finish setup.`);
       }
       setEditingRoundId(null);
@@ -232,27 +244,50 @@ function AdminRoundsPage() {
   };
 
   const handleInviteCandidates = async (round) => {
+    if (['ASSESSMENT', 'CODING'].includes(round.roundType)) {
+      setInvitingRoundId(round.id);
+      try {
+        await getRoundAssessment(hiringDriveId, round.id);
+      } catch (err) {
+        if (err.response?.status === 404) {
+          openTestBuilder(round);
+          setTestError('Add questions before inviting candidates.');
+        } else {
+          setError('Could not verify this assessment. Please try again.');
+        }
+        return;
+      } finally {
+        setInvitingRoundId(null);
+      }
+    }
+    setInviteTarget({ round, save: false });
+  };
+
+  const sendInvitations = async (round, saved = false) => {
     setInvitingRoundId(round.id);
     setError('');
     setScoreSuccess('');
     try {
       const res = await inviteCandidatesToRound(hiringDriveId, round.id);
-      setScoreSuccess(`Queued ${res.data?.invitedCount ?? 0} invitation email(s) for "${round.name}".`);
+      setScoreSuccess((saved ? 'Assessment saved. ' : '') + `Queued ${res.data?.invitedCount ?? 0} invitation email(s) for "${round.name}".`);
     } catch (err) {
-      setError(err.response?.data || 'Failed to send round invitations.');
+      setError((saved ? 'Assessment saved. ' : '') + (err.response?.data?.message || 'Unable to confirm invitations.'));
     } finally {
       setInvitingRoundId(null);
+      setInviteTarget(null);
     }
   };
 
   const openBulkScoreDialog = async (round) => {
+    setLoadingScores(true);
     setScoreRound(round);
+    setDriveCandidates([]);
     setScoreInputs({});
     setRoundSubmissions({});
     try {
       const [candRes, subRes] = await Promise.all([
         getCandidates(hiringDriveId),
-        getRoundSubmissions(hiringDriveId, round.id).catch(() => ({ data: [] })),
+        getRoundSubmissions(hiringDriveId, round.id),
       ]);
       setDriveCandidates(candRes.data);
       const subMap = {};
@@ -261,22 +296,29 @@ function AdminRoundsPage() {
       }
       setRoundSubmissions(subMap);
     } catch {
-      setError('Failed to load candidates for scoring.');
+      setScoreRound(null);
+      setError('We could not load scores and answers. Reopen this round to try again.');
+    } finally {
+      setLoadingScores(false);
     }
   };
 
-  const handleSaveBulkScores = async () => {
+  const handleSaveBulkScores = async (review = false) => {
     const entries = Object.entries(scoreInputs)
       .filter(([, val]) => val !== '' && !Number.isNaN(Number(val)))
       .map(([candidateId, val]) => ({ candidateId, score: Number(val) }));
-    if (entries.length === 0) return;
+    if (!entries.length || entries.some(({ score }) => score < 0 || score > 100)) {
+      setError('Enter one or more scores between 0 and 100.');
+      return;
+    }
     setSavingScores(true);
     try {
       await recordBulkRoundScores(hiringDriveId, scoreRound.id, entries);
       setScoreSuccess(`Recorded ${entries.length} score(s) for ${scoreRound.name}.`);
       setScoreRound(null);
+      if (review) navigate('/admin/hiring-drives/' + hiringDriveId + '/rankings?round=' + scoreRound.id);
     } catch (err) {
-      setError(err.response?.data || 'Failed to save bulk scores.');
+      setError(err.response?.data?.message || 'Unable to save scores. For AI rounds, score only completed interviews.');
     } finally {
       setSavingScores(false);
     }
@@ -285,11 +327,15 @@ function AdminRoundsPage() {
   const openTestBuilder = async (round) => {
     const isCodingRound = round.roundType === 'CODING';
     const isAssessmentRound = round.roundType === 'ASSESSMENT';
+    setTestError('');
+    setLoadingTest(true);
     setTestRound(round);
+    setAiTopics(round.aiTopics || 'OOP, DSA, OS, DBMS, Networking');
+    setAiDifficulty(round.aiDifficulty || 'MEDIUM');
     setTestTitle(`${round.name} ${isCodingRound ? 'Coding Test' : 'Assessment'}`);
     setTestDuration(isCodingRound ? 50 : 30);
     setMcqs(isCodingRound ? [] : [{ id: 'q1', question: '', options: ['', '', '', ''], correctOptionIndex: 0 }]);
-    setCodingChallenges(isAssessmentRound ? [] : [{ id: 'c1', title: '', prompt: '', defaultLanguage: aiCodingLang || 'java' }]);
+    setCodingChallenges(isAssessmentRound ? [] : [{ ...newProblem(), defaultLanguage: aiCodingLang || 'java' }]);
     setAiIncludeCoding(isCodingRound);
     setAiMcqCount(isCodingRound ? 0 : 5);
     setAiCodingCount(isCodingRound ? 2 : 1);
@@ -307,8 +353,13 @@ function AdminRoundsPage() {
           }
         }
       }
-    } catch {
-      // No existing assessment yet — use defaults
+    } catch (err) {
+      if (err.response?.status !== 404) {
+        setTestRound(null);
+        setError('Unable to load the existing assessment. Please try again.');
+      }
+    } finally {
+      setLoadingTest(false);
     }
   };
 
@@ -322,6 +373,7 @@ function AdminRoundsPage() {
     const parsedCoding = Number(aiCodingCount);
     const effectiveCodingCount = effectiveIncludeCoding ? (Number.isNaN(parsedCoding) || parsedCoding < 1 ? 2 : parsedCoding) : 0;
 
+    setTestError('');
     setGeneratingAi(true);
     setError('');
     try {
@@ -346,7 +398,9 @@ function AdminRoundsPage() {
       } else {
         setCodingChallenges([]);
       }
-      setScoreSuccess('Generated questions! Review or edit them below, then click Save.');
+      const fromBank = data.title?.endsWith('(question bank)');
+      const counts = (data.mcqs?.length || 0) + ' multiple-choice and ' + (data.codingChallenges?.length || 0) + ' coding questions.';
+      setScoreSuccess((fromBank ? 'Using the local question bank. ' : '') + counts + ' Check topic fit and answer keys before saving.');
     } catch (err) {
       setError(err.response?.data || 'Failed to generate assessment questions.');
     } finally {
@@ -354,8 +408,8 @@ function AdminRoundsPage() {
     }
   };
 
-  const handleSaveTest = async () => {
-    setSavingTest(true);
+  const handleSaveTest = async (invite = false, confirmed = false) => {
+    setTestError('');
     const isAssessmentRound = testRound?.roundType === 'ASSESSMENT';
     try {
       const validMcqs = mcqs.filter((q) => q.question.trim());
@@ -364,22 +418,48 @@ function AdminRoundsPage() {
         : codingChallenges
             .filter((c) => c.prompt?.trim() || c.title?.trim())
             .map((c, idx) => ({
+              ...c,
               id: c.id || `c${idx + 1}`,
               title: c.title?.trim() || `Coding Problem #${idx + 1}`,
               prompt: c.prompt?.trim() || '',
               defaultLanguage: c.defaultLanguage || aiCodingLang || 'java',
             }));
+      if (!testTitle.trim() || !Number.isInteger(+testDuration) || +testDuration < 5) {
+        setTestError('Enter a title and a duration of at least 5 whole minutes.');
+        return;
+      }
+      if ((!validMcqs.length && !validCoding.length) || (testRound.roundType === 'CODING' && !validCoding.length)) {
+        setTestError('Add or generate at least one question before saving.');
+        return;
+      }
+      if (validMcqs.some(q => q.options.length !== 4 || q.options.some(o => !o.trim()) ||
+          new Set(q.options.map(o => o.trim())).size !== 4 || ![0, 1, 2, 3].includes(q.correctOptionIndex))) {
+        setTestError('Each question needs four different options and one correct answer.');
+        return;
+      }
+      if (validCoding.some(c => !c.prompt)) {
+        setTestError('Enter a problem statement for each coding challenge.');
+        return;
+      }
+      if (invite && !confirmed) {
+        setInviteTarget({ round: testRound, save: true });
+        return;
+      }
+      setSavingTest(true);
       await saveRoundAssessment(hiringDriveId, testRound.id, {
         title: testTitle,
         durationMinutes: Number(testDuration) || 30,
-        mcqs: validMcqs,
+        mcqs: validMcqs.map((q, i) => ({ ...q, id: validMcqs.findIndex(other => other.id === q.id) === i && q.id ? q.id : `mcq-${i}-${Date.now()}` })),
         codingChallenges: validCoding,
         codingChallenge: validCoding[0] || null,
       });
-      setScoreSuccess(`Saved test for ${testRound.name}. Next, click "Send Invites" to notify eligible candidates.`);
       setTestRound(null);
+      setNewlyCreatedRound(null);
+      if (invite) await sendInvitations(testRound, true);
+      else setScoreSuccess('Assessment saved for ' + testRound.name + '.');
     } catch (err) {
-      setError(err.response?.data || 'Failed to save assessment.');
+      setInviteTarget(null);
+      setTestError(friendlyError(err, 'Could not save this assessment.'));
     } finally {
       setSavingTest(false);
     }
@@ -468,7 +548,7 @@ function AdminRoundsPage() {
           </Typography>
           <Typography variant="body2" sx={{ mb: 1.5 }}>
             {(newlyCreatedRound.roundType === 'ASSESSMENT' || newlyCreatedRound.roundType === 'CODING' || newlyCreatedRound.requiresCodingScreen)
-              ? '1. Configure & save test questions so candidates see the Start Test button.  2. Click "Send Invites" to email eligible candidates.'
+              ? '1. Configure & save test questions so candidates see the Start Test button.  2. Use "Save and invite" to email eligible candidates.'
               : newlyCreatedRound.requiresInterviewer
               ? '1. Assign interviewers to candidates on the Candidates page.  2. Click "Send Invites" to notify candidates of the schedule.'
               : 'Click "Send Invites" to notify eligible candidates of the schedule and instructions.'}
@@ -513,11 +593,11 @@ function AdminRoundsPage() {
           <MeetingRoom sx={{ fontSize: 48, color: 'text.disabled', mb: 1 }} />
           <Typography color="text.secondary">No rounds configured yet.</Typography>
           <Typography variant="body2" color="text.secondary">
-            Add at least one round (TECHNICAL, HR) before generating questions.
+            Add a round to set up an assessment or schedule an interview.
           </Typography>
         </Box>
       ) : (
-        <Stack spacing={2} sx={{ maxWidth: 820 }}>
+        <Stack spacing={2}>
           {rounds.map((round, index) => (
             <Card key={round.id} variant="outlined">
               <CardContent sx={{ py: 2 }}>
@@ -583,6 +663,10 @@ function AdminRoundsPage() {
                     </Box>
                   </Box>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    <Button size="small" variant="outlined"
+                      onClick={() => navigate('/admin/hiring-drives/' + hiringDriveId + '/rankings?round=' + round.id)}>
+                      Review results
+                    </Button>
                     {round.requiresInterviewer && (
                       <Button
                         size="small"
@@ -602,7 +686,7 @@ function AdminRoundsPage() {
                     >
                       {invitingRoundId === round.id ? 'Inviting...' : 'Send Invites'}
                     </Button>
-                    {(round.roundType === 'ASSESSMENT' || round.roundType === 'CODING' || round.roundType === 'GD' || round.roundType === 'CUSTOM') && (
+                    {(round.roundType === 'ASSESSMENT' || round.roundType === 'CODING' || round.roundType === 'GD' || round.roundType === 'CUSTOM' || round.aiConducted || round.roundType === 'AI_INTERVIEW') && (
                       <Button size="small" variant="outlined" onClick={() => openBulkScoreDialog(round)}>
                         Record Scores
                       </Button>
@@ -765,7 +849,7 @@ function AdminRoundsPage() {
                         onChange={(e) => setValue('isElimination', e.target.checked)}
                       />
                     }
-                    label={<Typography variant="body2">Filter Round (auto-reject candidates who don&apos;t pass)</Typography>}
+                    label={<Typography variant="body2">Flag this as an elimination round. Review rejections before confirming.</Typography>}
                   />
                 </Grid>
               </Grid>
@@ -886,7 +970,7 @@ function AdminRoundsPage() {
         <DialogTitle>Record Scores — {scoreRound?.name} ({scoreRound?.roundType})</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5} sx={{ mt: 1 }}>
-            {driveCandidates.map((c) => {
+            {loadingScores ? <PageLoader variant="list" message="Loading scores and answers..." /> : driveCandidates.map((c) => {
               const sub = roundSubmissions[c.id];
               return (
               <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
@@ -894,17 +978,17 @@ function AdminRoundsPage() {
                   <Typography variant="body2" fontWeight={500} noWrap>{c.fullName}</Typography>
                   <Typography variant="caption" color="text.secondary" noWrap>
                     {c.email}
-                    {sub ? ` · MCQ: ${sub.mcqScore ?? 0}%` : ''}
+                    {sub && scoreRound?.roundType !== 'CODING' ? ` · MCQ: ${sub.mcqScore ?? 0}%` : ''}
                   </Typography>
                 </Box>
-                {sub?.codeSubmission && (
+                {(sub?.reviewable || sub?.codeSubmission) && (
                   <Button
                     size="small"
                     variant="outlined"
                     startIcon={<Code fontSize="small" />}
                     onClick={() => setViewSubmission({ candidate: c, sub })}
                   >
-                    View Code
+                    Answers
                   </Button>
                 )}
                 <TextField
@@ -923,14 +1007,27 @@ function AdminRoundsPage() {
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button variant="outlined" onClick={() => setScoreRound(null)}>Cancel</Button>
-          <Button variant="contained" disabled={savingScores} onClick={handleSaveBulkScores}>
-            {savingScores ? 'Saving...' : 'Save Scores'}
+          <Button variant="outlined" disabled={savingScores} onClick={() => handleSaveBulkScores()}>Save only</Button>
+          <Button variant="contained" disabled={savingScores} onClick={() => handleSaveBulkScores(true)}>
+            {savingScores ? 'Saving...' : 'Save and review'}
           </Button>
         </DialogActions>
       </Dialog>
 
+      <ConfirmActionDialog
+        open={Boolean(inviteTarget)}
+        title={inviteTarget?.save ? 'Save and send invitations?' : 'Send round invitations?'}
+        message={'Email candidates currently in ' + inviteTarget?.round.name +
+          ' who have an email address and are awaiting a score. Sending again can create duplicate invitations.'}
+        confirmLabel={inviteTarget?.save ? 'Save and invite' : 'Send invitations'}
+        confirmColor="primary"
+        loading={savingTest || Boolean(invitingRoundId)}
+        onClose={() => setInviteTarget(null)}
+        onConfirm={() => inviteTarget.save ? handleSaveTest(true, true) : sendInvitations(inviteTarget.round)}
+      />
+
       {/* MCQ & Coding Assessment Builder Dialog */}
-      <Dialog open={Boolean(testRound)} onClose={() => setTestRound(null)} maxWidth="md" fullWidth>
+      <Dialog open={Boolean(testRound)} onClose={() => !savingTest && !generatingAi && !loadingTest && setTestRound(null)} maxWidth="md" fullWidth>
         <DialogTitle>
           {testRound?.roundType === 'CODING'
             ? 'Configure Coding Test'
@@ -940,7 +1037,8 @@ function AdminRoundsPage() {
           — {testRound?.name}
         </DialogTitle>
         <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
+          {loadingTest && <PageLoader variant="detail" message="Loading assessment..." />}
+          <Stack spacing={2} sx={{ mt: 1, display: loadingTest ? 'none' : 'flex' }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 label="Assessment Title"
@@ -1188,16 +1286,19 @@ function AdminRoundsPage() {
                           setCodingChallenges(copy);
                         }}
                       />
+                      <TestEditor value={cc} update={patch => setCodingChallenges(old => old.map((item,i) =>
+                        i === cIdx ? { ...item, ...patch } : item))} />
                     </Stack>
                   </Box>
                 ))}
                 <Button
                   size="small"
                   variant="outlined"
+                  disabled={codingChallenges.length >= 5}
                   onClick={() =>
                     setCodingChallenges((prev) => [
                       ...prev,
-                      { id: `c${prev.length + 1}`, title: '', prompt: '', defaultLanguage: aiCodingLang || 'java' },
+                      { ...newProblem(), defaultLanguage: aiCodingLang || 'java' },
                     ])
                   }
                 >
@@ -1207,10 +1308,12 @@ function AdminRoundsPage() {
             )}
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button variant="outlined" onClick={() => setTestRound(null)}>Cancel</Button>
-          <Button variant="contained" disabled={savingTest} onClick={handleSaveTest}>
-            {savingTest ? 'Saving...' : 'Save Assessment'}
+        {testError && <Alert severity="warning" sx={{ mx: 2 }} role="alert">{testError}</Alert>}
+        <DialogActions sx={{ px: 2, py: 2, flexWrap: 'wrap', gap: 1 }} disableSpacing>
+          <Button disabled={savingTest || generatingAi || loadingTest} onClick={() => setTestRound(null)} sx={{ mr: 'auto' }}>Cancel</Button>
+          <Button variant="outlined" disabled={savingTest || generatingAi || loadingTest} onClick={() => handleSaveTest()}>Save only</Button>
+          <Button variant="contained" disabled={savingTest || generatingAi || loadingTest} onClick={() => handleSaveTest(true)}>
+            Save and invite
           </Button>
         </DialogActions>
       </Dialog>
@@ -1218,24 +1321,11 @@ function AdminRoundsPage() {
       {/* Submitted Code Viewer Dialog */}
       <Dialog open={Boolean(viewSubmission)} onClose={() => setViewSubmission(null)} maxWidth="md" fullWidth>
         <DialogTitle>
-          Code Submission — {viewSubmission?.candidate?.fullName} ({viewSubmission?.sub?.codingLanguage || 'code'})
+          Answers from {viewSubmission?.candidate?.fullName}
         </DialogTitle>
         <DialogContent dividers>
-          <Box
-            component="pre"
-            sx={{
-              p: 2,
-              borderRadius: 1.5,
-              bgcolor: '#0f172a',
-              color: '#f8fafc',
-              fontFamily: 'monospace',
-              fontSize: 13,
-              overflowX: 'auto',
-              m: 0,
-            }}
-          >
-            {viewSubmission?.sub?.codeSubmission || 'No code submitted.'}
-          </Box>
+          {viewSubmission && <AnswerReview drive={hiringDriveId} round={scoreRound.id} sub={viewSubmission.sub} key={viewSubmission.sub.submissionId}
+            onDraftScore={score => { setScoreInputs(prev => ({...prev,[viewSubmission.candidate.id]:score})); setViewSubmission(null); }} />}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setViewSubmission(null)}>Close</Button>

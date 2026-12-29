@@ -1,3 +1,5 @@
+import Brand from '../../components/ui/Brand';
+import landscape from '../landscape.svg';
 import React, { useState } from 'react';
 import {
   Box,
@@ -13,7 +15,6 @@ import {
   Stack,
 } from '@mui/material';
 import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
-import { ArrowBack } from '@mui/icons-material';
 import {
   registerCompanySelfService,
   registerMemberByDomain,
@@ -102,46 +103,30 @@ function RegisterPage() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        bgcolor: tokens.bg,
+        background: 'url(' + landscape + ') right bottom / 100% min(34.72vw, 65vh) no-repeat, linear-gradient(#e4f2ff, #f7fbff)',
         p: 2,
       }}
     >
       <Box sx={{ width: '100%', maxWidth: 480 }}>
-        <Box sx={{ mb: 1.5 }}>
-          <Button
-            component={RouterLink}
-            to="/"
-            size="small"
-            startIcon={<ArrowBack fontSize="small" />}
-            sx={{ color: 'text.secondary' }}
-          >
-            Back to Home
-          </Button>
-        </Box>
-        <Box sx={{ textAlign: 'center', mb: 3 }}>
-          <Typography
-            variant="h4"
-            fontWeight={700}
-            sx={{ cursor: 'pointer' }}
-            onClick={() => navigate('/')}
-          >
-            HireFlow
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Create your organization, join via corporate domain, or sign up as a candidate
-          </Typography>
-        </Box>
+        <Box sx={{ textAlign: 'center', mb: 2.5 }}><Brand /></Box>
+        <Card sx={{ boxShadow: '0 16px 48px #12367312', borderRadius: 2 }}>
+          <CardContent sx={{ p: { xs: 2.5, sm: 4 } }}>
+            <Typography component="h1" variant="h5" fontWeight={700} mb={1}>
+              Create your account
+            </Typography>
+            <Typography variant="body2" mb={2}>
+              {tab === 'company' ? 'Set up a new company to start hiring.' : tab === 'domain' ? 'Join your company as an interviewer.' : 'Track your applications and interviews.'}
+            </Typography>
 
-        <Card>
-          <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
             <Tabs
               value={tab}
               onChange={(_, v) => { setTab(v); setError(''); }}
               variant="fullWidth"
-              sx={{ mb: 3, borderBottom: `1px solid ${tokens.border}` }}
+              aria-label="Account type"
+              sx={{ '& .MuiTab-root': { px: 0.5, minWidth: 0, fontSize: { xs: 12, sm: 14 } }, mb: 3, borderBottom: `1px solid ${tokens.border}` }}
             >
               <Tab value="company" label="Company" />
-              <Tab value="domain" label="Work Domain" />
+              <Tab value="domain" label="Interviewer" />
               <Tab value="candidate" label="Candidate" />
             </Tabs>
 

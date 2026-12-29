@@ -1,3 +1,4 @@
+import RequestProgress from './components/ui/RequestProgress';
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider, CssBaseline } from '@mui/material';
@@ -44,6 +45,9 @@ const AdminCandidateDetailPage = React.lazy(() => import('./pages/admin/AdminCan
 const AdminRoundsPage          = React.lazy(() => import('./pages/admin/AdminRoundsPage'));
 const AdminInterviewersPage    = React.lazy(() => import('./pages/admin/AdminInterviewersPage'));
 
+const CompanyVerificationPage = React.lazy(() => import('./pages/admin/CompanyVerificationPage'));
+const VerificationReviewsPage = React.lazy(() => import('./pages/superadmin/VerificationReviewsPage'));
+
 // Super Admin
 const SuperAdminCompaniesPage = React.lazy(() => import('./pages/superadmin/SuperAdminCompaniesPage'));
 const SuperAdminDashboardPage = React.lazy(() => import('./pages/superadmin/SuperAdminDashboardPage'));
@@ -57,6 +61,7 @@ const InterviewerQuestionsPage       = React.lazy(() => import('./pages/intervie
 function App() {
   return (
     <ThemeProvider theme={theme}>
+      <RequestProgress />
       <CssBaseline />
       <AuthProvider>
         <ToastProvider>
@@ -76,6 +81,17 @@ function App() {
               <Route path="/health" element={<HealthCheckPage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
+              <Route path="/admin/verification" element={
+                <ProtectedRoute allowedRoles={['COMPANY_ADMIN']} requiredPermissions={['TEAM_MANAGE']}>
+                  <CompanyVerificationPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/appeals" element={
+                <ProtectedRoute allowedRoles={['BADGE_REVIEWER']}><VerificationReviewsPage /></ProtectedRoute>
+              } />
+              <Route path="/super-admin/verification" element={
+                <ProtectedRoute allowedRoles={['SUPER_ADMIN']}><VerificationReviewsPage /></ProtectedRoute>
+              } />
               {/* Company Admin */}
               <Route
                 path="/admin/hiring-drives"

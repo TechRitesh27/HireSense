@@ -8,7 +8,7 @@ const navItems = [
 
 function CandidateLayout({ children }) {
   return (
-    <PortalLayout portalLabel="Candidate Portal" navItems={navItems} avatarFallback="C">
+    <PortalLayout homePath="/candidate/dashboard" portalLabel="Candidate Portal" navItems={navItems} avatarFallback="C">
       {children}
     </PortalLayout>
   );

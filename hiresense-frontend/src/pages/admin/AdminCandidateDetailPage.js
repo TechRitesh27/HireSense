@@ -1,3 +1,7 @@
+import VerifiedBadge from '../../components/ui/VerifiedBadge';
+import CareerSummary from '../../components/ui/CareerSummary';
+import { hasCareer } from '../../utils/career';
+import { MedalLabel } from '../../components/ui/Achievements';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Avatar, Box, Typography, Card, CardContent, CardHeader, Button,
@@ -28,7 +32,7 @@ function AdminCandidateDetailPage() {
 
   // Candidate name may be passed via navigation state for breadcrumb
   const candidateName = location.state?.candidateName || 'Candidate';
-  const hiringDriveId = location.state?.hiringDriveId;
+  const hiringDriveId = location.state?.hiringDriveId || new URLSearchParams(location.search).get('drive');
 
   const [tab, setTab] = useState(location.state?.initialTab ?? 0);
   const [profile, setProfile] = useState(null);
@@ -114,7 +118,7 @@ function AdminCandidateDetailPage() {
               </Avatar>
               <Box sx={{ minWidth: 0 }}>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Typography variant="h5" fontWeight={700}>{displayName}</Typography>
+                  <Typography variant="h5" fontWeight={700}>{displayName} <VerifiedBadge badge={history?.identityBadge} /></Typography>
                   <Chip
                     size="small"
                     color={currentStatus === 'SELECTED' ? 'success' : currentStatus === 'REJECTED' ? 'error' : 'primary'}
@@ -329,7 +333,7 @@ function AdminCandidateDetailPage() {
           },
         }}
       >
-        <Tab icon={<AssignmentInd fontSize="small" />} iconPosition="start" label="Resume & ATS" />
+        <Tab icon={<AssignmentInd fontSize="small" />} iconPosition="start" label="Profile & resume" />
         <Tab icon={<Timeline fontSize="small" />} iconPosition="start" label="Round History" />
         <Tab icon={<QuestionAnswer fontSize="small" />} iconPosition="start" label="Interview Q&A" />
         <Tab icon={<Description fontSize="small" />} iconPosition="start" label="Offers & Letters" />
@@ -338,6 +342,13 @@ function AdminCandidateDetailPage() {
 
       {/* ── Tab 0: Personal Details + Work Experience + Skill Bar Chart + Resume Profile & ATS ── */}
       <TabPanel value={tab} index={0}>
+        {hasCareer(history?.career) && <Card variant="outlined" sx={{mb:2}}>
+          <CardContent>
+            <Typography variant="h6" component="h2">Career details</Typography>
+            <Typography variant="body2" color="text.secondary" mb={2}>Shared by the candidate with this application</Typography>
+            <CareerSummary career={history.career} requiredSkills={history.requiredSkills} />
+          </CardContent>
+        </Card>}
         {history && (
           <Card variant="outlined" sx={{ mb: 3 }}>
             <CardHeader
@@ -445,7 +456,7 @@ function AdminCandidateDetailPage() {
               {history.globalReputation?.medals?.length > 0 && (
                 <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: history.crossDriveShowcase.highlights?.length ? 2 : 0 }}>
                   {history.globalReputation.medals.map((m) => (
-                    <Chip key={m.code} size="small" color={m.tier || 'default'} variant="outlined" label={`Medal: ${m.title}`} />
+                    <MedalLabel key={m.code} goal={m} />
                   ))}
                 </Stack>
               )}
@@ -777,7 +788,7 @@ function AdminCandidateDetailPage() {
                 <CardContent>
                   {s.aiSummary && (
                     <Alert severity="info" sx={{ mb: 2 }}>
-                      <b>AI Executive Summary:</b> {s.aiSummary}
+                      <b>Interview summary</b> {s.aiSummary}
                     </Alert>
                   )}
                   <Stack spacing={1.5}>

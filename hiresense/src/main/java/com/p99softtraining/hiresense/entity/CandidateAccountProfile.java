@@ -1,5 +1,7 @@
 package com.p99softtraining.hiresense.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.p99softtraining.hiresense.dto.CareerDetails;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -46,6 +48,11 @@ public class CandidateAccountProfile extends BaseEntity {
 
     @Column(name = "resume_file_name", length = 255)
     private String resumeFileName;
+
+    @JsonIgnore
+    @Convert(converter = CareerDetailsConverter.class)
+    @Column(name = "career_details_json", columnDefinition = "TEXT")
+    private CareerDetails career;
 
     @Column(name = "education_json", columnDefinition = "TEXT")
     private String educationJson;

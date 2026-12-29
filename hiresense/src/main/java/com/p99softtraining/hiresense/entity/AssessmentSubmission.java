@@ -34,6 +34,9 @@ public class AssessmentSubmission extends BaseEntity {
     @Column(name = "code_submission", columnDefinition = "TEXT")
     private String codeSubmission;
 
+    @Column(name = "coding_snapshot", columnDefinition = "TEXT")
+    private String codingSnapshot;
+
     @Column(name = "coding_language", length = 50)
     private String codingLanguage;
 

@@ -13,4 +13,5 @@ public class SubmitAssessmentRequest {
     private String codeSubmission;
     private Map<String, String> codeSubmissions;
     private String codingLanguage;
+    private Map<String,String> codingLanguages;
 }

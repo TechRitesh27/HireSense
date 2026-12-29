@@ -22,4 +22,8 @@ public interface EvaluationResultRepository extends JpaRepository<EvaluationResu
             UUID hiringDriveId, UUID interviewRoundId);
 
     List<EvaluationResult> findAllByCandidateIdAndHiringDriveId(UUID candidateId, UUID hiringDriveId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select e from EvaluationResult e where e.hiringDrive.id = :driveId and e.interviewRound.id = :roundId and e.candidate.id in :ids order by e.id")
+    List<EvaluationResult> lockForDecisions(UUID driveId, UUID roundId, List<UUID> ids);
 }

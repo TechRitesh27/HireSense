@@ -3,6 +3,7 @@ package com.p99softtraining.hiresense.controller;
 import com.p99softtraining.hiresense.enums.BgvCheckStatus;
 import com.p99softtraining.hiresense.enums.BgvCheckType;
 import com.p99softtraining.hiresense.service.BgvService;
+import com.p99softtraining.hiresense.service.VerificationService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,29 @@ import java.util.UUID;
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
 public class BgvController {
+
+    private final VerificationService verification;
+
+    @GetMapping("/hiring-drives/{drive}/verification")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public VerificationService.Preview preview(@PathVariable UUID drive,@RequestParam(defaultValue="false") boolean includeRejected) {
+        return verification.preview(drive,includeRejected);
+    }
+
+    @PostMapping("/hiring-drives/{drive}/verification")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public Map<String,Integer> start(@PathVariable UUID drive,@RequestBody VerificationService.Batch batch) {
+        return Map.of("opened",verification.start(drive,batch));
+    }
+
+    @GetMapping("/hiring-drives/{drive}/verification/{check}/file")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public ResponseEntity<byte[]> download(@PathVariable UUID drive,@PathVariable UUID check) {
+        var file = verification.download(drive,check);
+        return ResponseEntity.ok().header("Content-Disposition","attachment; filename=verification." + file.extension())
+                .header("Cache-Control","no-store").contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM)
+                .body(file.bytes());
+    }
 
     private final BgvService bgvService;
 
@@ -83,11 +107,10 @@ public class BgvController {
 
     @PostMapping("/candidate/bgv/checks/{checkId}/submit")
     @PreAuthorize("hasRole('CANDIDATE')")
-    public ResponseEntity<Map<String, Object>> submitCandidateCheck(
-            @PathVariable UUID checkId,
-            @RequestBody SubmitCheckRequest req
-    ) {
-        return ResponseEntity.ok(bgvService.submitCandidateCheck(checkId, req.getEvidenceUrl(), req.getCandidateNotes()));
+    public Map<String,Object> submitCandidateCheck(@PathVariable UUID checkId,
+            @RequestParam org.springframework.web.multipart.MultipartFile file,
+            @RequestParam(defaultValue="") String notes) throws java.io.IOException {
+        return verification.upload(checkId,file,notes);
     }
 
     @Data
@@ -107,9 +130,5 @@ public class BgvController {
         private String reviewerNotes;
     }
 
-    @Data
-    public static class SubmitCheckRequest {
-        private String evidenceUrl;
-        private String candidateNotes;
-    }
+
 }

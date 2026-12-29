@@ -23,3 +23,18 @@ export const recordBulkRoundScores = (hiringDriveId, roundId, scores) =>
 
 export const inviteCandidatesToRound = (hiringDriveId, roundId) =>
   axiosInstance.post(`/hiring-drives/${hiringDriveId}/rounds/${roundId}/invite`);
+
+export async function getReadyCandidates(path, expected, signal) {
+  const rows = new Map();
+  const size = 100;
+  for (let page = 0; page * size < expected; page++) {
+    const { data } = await axiosInstance.get(path, { params: { page, size, filter: 'READY' }, signal, timeout: 15000 });
+    if (data.total !== expected || page !== data.page) throw new Error('Results changed');
+    for (const row of data.items) rows.set(row.candidateId, row);
+  }
+  if (rows.size !== expected) throw new Error('Results changed');
+  return Array.from(rows.values());
+}
+
+export const applyRoundDecisions = (driveId, roundId, batch) =>
+  axiosInstance.post(`/hiring-drives/${driveId}/rounds/${roundId}/decisions`, batch);

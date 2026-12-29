@@ -1,17 +1,17 @@
 :root {
-  --background: #fafafa;
-  --foreground: #09090b;
+  --background: #f5f8fc;
+  --foreground: #102349;
   --card: #ffffff;
-  --card-foreground: #09090b;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --primary: #18181b;
-  --primary-foreground: #fafafa;
-  --accent: #4f46e5;
+  --card-foreground: #102349;
+  --muted: #edf3fc;
+  --muted-foreground: #546681;
+  --border: #dce4ef;
+  --input: #dce4ef;
+  --primary: #205de3;
+  --primary-foreground: #f5f8fc;
+  --accent: #205de3;
   --destructive: #dc2626;
-  --ring: rgba(24, 24, 27, 0.12);
+  --ring: rgba(32, 93, 227, 0.12);
   --radius: 0.5rem;
 }
 
@@ -43,7 +43,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d4d4d8;
+  background: #b5c4da;
   border-radius: 9999px;
 }
 

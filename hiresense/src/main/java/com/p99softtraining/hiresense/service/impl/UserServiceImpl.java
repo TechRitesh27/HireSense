@@ -99,6 +99,9 @@ public class UserServiceImpl implements UserService {
                             new BadCredentialsException("Invalid credentials")
                         );
 
+        if (user.getAccountStatus() == AccountStatus.DISABLED) {
+            throw new IllegalStateException("This account is disabled. Contact your administrator.");
+        }
         if (!user.isEmailVerified() || user.getAccountStatus() == AccountStatus.PENDING_ACTIVATION || user.getPassword() == null) {
             throw new IllegalStateException(
                     "Account not activated or email not verified. Please check your email for the 6-digit verification OTP.");

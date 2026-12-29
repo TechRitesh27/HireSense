@@ -1,3 +1,4 @@
+import { friendlyError } from '../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, CardHeader, Chip,
@@ -12,7 +13,6 @@ import {
   downloadCandidateDocumentPdf,
 } from '../../api/documentApi';
 import { getMyBgvCases, submitCandidateBgvCheck } from '../../api/bgvApi';
-import { uploadPublicResume } from '../../api/publicApi';
 
 const DOC_STATUS_COLOR = {
   SENT_TO_CANDIDATE: 'warning',
@@ -54,12 +54,9 @@ function CandidateOffersAndBgvSection() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [docsRes, bgvRes] = await Promise.all([
-        getMyCandidateDocuments().catch(() => ({ data: [] })),
-        getMyBgvCases().catch(() => ({ data: [] })),
-      ]);
-      setDocuments(docsRes.data || []);
-      setBgvCases(bgvRes.data || []);
+      const [docsRes, bgvRes] = await Promise.allSettled([getMyCandidateDocuments(), getMyBgvCases()]);
+      setDocuments(docsRes.status === 'fulfilled' ? docsRes.value.data || [] : null);
+      setBgvCases(bgvRes.status === 'fulfilled' ? bgvRes.value.data || [] : null);
     } finally {
       setLoading(false);
     }
@@ -75,12 +72,12 @@ function CandidateOffersAndBgvSection() {
     setError('');
     try {
       await candidateSignDocument(signDoc.id, { signerName, signatureData });
-      setSuccess(`Signed "${signDoc.title}" successfully! Background verification is now unlocked.`);
+      setSuccess(`Signed "${signDoc.title}" successfully. Check below for any documents the hiring team needs.`);
       setSignDoc(null);
       setSignatureData('');
       await loadData();
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to sign document.');
+      setError(friendlyError(err, 'Failed to sign document.'));
     } finally {
       setSubmitting(false);
     }
@@ -98,7 +95,7 @@ function CandidateOffersAndBgvSection() {
       setDeclineReason('');
       await loadData();
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to decline document.');
+      setError(friendlyError(err, 'Failed to decline document.'));
     } finally {
       setSubmitting(false);
     }
@@ -120,16 +117,11 @@ function CandidateOffersAndBgvSection() {
     setUploadingCheckId(checkId);
     setError('');
     try {
-      const uploadRes = await uploadPublicResume(file);
-      const evidenceUrl = uploadRes.data?.resumeUrl;
-      await submitCandidateBgvCheck(checkId, {
-        evidenceUrl,
-        candidateNotes: checkNotes[checkId] || `Uploaded ${file.name}`,
-      });
+      await submitCandidateBgvCheck(checkId, file, checkNotes[checkId] || '');
       setSuccess(`Uploaded "${file.name}" for verification.`);
       await loadData();
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Upload failed.');
+      setError(friendlyError(err, 'Upload failed.'));
     } finally {
       setUploadingCheckId(null);
     }
@@ -147,15 +139,15 @@ function CandidateOffersAndBgvSection() {
       {/* Offers & Documents */}
       <Card variant="outlined">
         <CardHeader
-          title="Offers & Onboarding Documents"
-          subheader="Review letters sent by hiring companies, sign electronically, and download signed PDFs."
+          title="Your offers and documents"
+          subheader="Review, sign or download letters from the hiring team."
           titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
         />
         <Divider />
         <CardContent>
-          {documents.length === 0 ? (
+          {documents === null ? <Alert severity="error" action={<Button onClick={loadData}>Try again</Button>}>We could not load your documents.</Alert> : documents.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
-              No offer letters or onboarding documents have been issued to you yet.
+              Your offers and letters will appear here.
             </Typography>
           ) : (
             <Stack spacing={1.5}>
@@ -177,7 +169,7 @@ function CandidateOffersAndBgvSection() {
                     <Typography variant="caption" color="text.secondary">{doc.companyName} · {doc.hiringDriveTitle}</Typography>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                       <Typography fontWeight={600} variant="body2">{doc.title}</Typography>
-                      <Chip label={doc.status.replace(/_/g, ' ')} size="small" color={DOC_STATUS_COLOR[doc.status] || 'default'} />
+                      <Chip label={doc.status?.replace(/_/g, ' ').toLowerCase()} size="small" color={DOC_STATUS_COLOR[doc.status] || 'default'} />
                     </Box>
                   </Box>
                   <Box sx={{ display: 'flex', gap: 1 }}>
@@ -215,16 +207,16 @@ function CandidateOffersAndBgvSection() {
       {/* Background Verification */}
       <Card variant="outlined">
         <CardHeader
-          title="Background Verification (BGV)"
-          subheader="Upload verification documents requested after offer acceptance."
+          title="Background checks"
+          subheader="Upload the requested PDF or DOCX files, up to 5 MB each. The hiring team will review them."
           titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
           avatar={<VerifiedUser color="primary" />}
         />
         <Divider />
         <CardContent>
-          {bgvCases.length === 0 ? (
+          {bgvCases === null ? <Alert severity="error" action={<Button onClick={loadData}>Try again</Button>}>We could not load your background checks.</Alert> : bgvCases.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
-              No background verification checklist active yet. It will appear here once initiated or after you sign your offer.
+              No documents requested yet. Check here for updates from the hiring team.
             </Typography>
           ) : (
             <Stack spacing={2.5}>
@@ -234,7 +226,7 @@ function CandidateOffersAndBgvSection() {
                     <Typography fontWeight={600} variant="body2">
                       {c.companyName} — {c.hiringDriveTitle}
                     </Typography>
-                    <Chip label={c.status.replace(/_/g, ' ')} size="small" color={BGV_COLOR[c.status] || 'default'} />
+                    <Chip label={c.status?.replace(/_/g, ' ').toLowerCase()} size="small" color={BGV_COLOR[c.status] || 'default'} />
                   </Box>
                   <Stack spacing={1.5}>
                     {c.checks?.map((ch) => (
@@ -255,7 +247,7 @@ function CandidateOffersAndBgvSection() {
                         <Box sx={{ flex: 1, minWidth: 220 }}>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                             <Typography variant="body2" fontWeight={500}>{ch.label}</Typography>
-                            <Chip label={ch.status} size="small" color={BGV_COLOR[ch.status] || 'default'} />
+                            <Chip label={ch.status?.replace(/_/g, ' ').toLowerCase()} size="small" color={BGV_COLOR[ch.status] || 'default'} />
                           </Box>
                           {ch.reviewerNotes && (
                             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
@@ -264,7 +256,7 @@ function CandidateOffersAndBgvSection() {
                           )}
                         </Box>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                          {ch.status !== 'VERIFIED' && (
+                          {['PENDING','DISCREPANCY'].includes(ch.status) && (
                             <>
                               <TextField
                                 size="small"

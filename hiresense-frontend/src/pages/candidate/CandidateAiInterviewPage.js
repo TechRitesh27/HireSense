@@ -1,3 +1,4 @@
+import { friendlyError } from '../../utils/friendlyError';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress,
@@ -129,7 +130,7 @@ function CandidateAiInterviewPage() {
       const res = await startOrResumeAiInterview(roundId);
       setSession(res.data);
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Unable to start AI interview.');
+      setError(friendlyError(err, 'Unable to start AI interview.'));
     } finally {
       setLoading(false);
     }
@@ -269,7 +270,7 @@ function CandidateAiInterviewPage() {
       setSession(res.data);
       setAnswer('');
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to submit answer.');
+      setError(friendlyError(err, 'Failed to submit answer.'));
     } finally {
       setSubmitting(false);
     }
@@ -282,7 +283,7 @@ function CandidateAiInterviewPage() {
       const res = await finishAiInterviewEarly(session.id);
       setSession(res.data);
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not finish interview.');
+      setError(friendlyError(err, 'We could not finish your interview. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -301,13 +302,13 @@ function CandidateAiInterviewPage() {
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
           <Box>
             <Button size="small" startIcon={<ArrowBack />} onClick={() => navigate('/candidate/dashboard')} sx={{ mb: 0.5 }}>
-              Back to Portal
+              Back to applications
             </Button>
             <Typography variant="h5" fontWeight={700}>
               {session?.roundName || 'AI Technical Interview'}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {session?.hiringDriveTitle || 'Autonomous Conversational Interview'}
+              {session?.hiringDriveTitle || 'Answer each question in your own words'}
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -348,10 +349,10 @@ function CandidateAiInterviewPage() {
           <LinearProgress variant="determinate" value={progressPct} sx={{ height: 6, borderRadius: 3, mb: 2.5 }} />
         )}
 
-        {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+        {error && <Alert severity="error" sx={{ mb: 2 }} action={!session ? <Button onClick={loadSession}>Try again</Button> : undefined} onClose={session ? () => setError('') : undefined}>{error}</Alert>}
 
         {loading ? (
-          <PageLoader variant="detail" message="Starting AI interview session..." />
+          <PageLoader variant="detail" message="Opening your interview..." />
         ) : session ? (
           <Stack spacing={2}>
             {/* Conversation Timeline */}
@@ -419,7 +420,11 @@ function CandidateAiInterviewPage() {
                     <Typography variant="h6" fontWeight={700} color="success.dark">
                       Interview Completed!
                     </Typography>
-                    <Chip label={`Score: ${session.overallScore ?? 0}%`} color="success" sx={{ fontWeight: 700 }} />
+                    <Chip
+                      label={session.overallScore == null ? 'Needs review' : 'Score: ' + session.overallScore + '%'}
+                      color={session.overallScore == null ? 'warning' : 'success'}
+                      sx={{ fontWeight: 700 }}
+                    />
                   </Box>
                   <Divider sx={{ mb: 1.5 }} />
                   <Typography variant="body2" sx={{ mb: 2, whiteSpace: 'pre-line' }}>

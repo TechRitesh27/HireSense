@@ -1,6 +1,8 @@
 package com.p99softtraining.hiresense.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.p99softtraining.hiresense.service.CodingProblems;
+import com.p99softtraining.hiresense.service.CodingReviewService;
 import com.p99softtraining.hiresense.dto.request.SaveAssessmentRequest;
 import com.p99softtraining.hiresense.entity.AssessmentSubmission;
 import com.p99softtraining.hiresense.entity.Company;
@@ -32,6 +34,7 @@ public class AssessmentController {
     private final AssessmentSubmissionRepository submissionRepository;
     private final InterviewRoundRepository roundRepository;
     private final SecurityService securityService;
+    private final CodingReviewService reviews;
     private final AiAssessmentGenerator aiAssessmentGenerator;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -51,6 +54,7 @@ public class AssessmentController {
                     return a;
                 });
 
+        CodingProblems.validate(CodingReviewService.problems(request));
         assessment.setTitle(request.getTitle());
         assessment.setDurationMinutes(request.getDurationMinutes() != null ? request.getDurationMinutes() : 30);
         java.util.Map<String, Object> jsonPayload = new java.util.LinkedHashMap<>();
@@ -127,12 +131,36 @@ public class AssessmentController {
                     m.put("email", s.getCandidate().getEmail());
                     m.put("mcqScore", s.getMcqScore());
                     m.put("codingLanguage", s.getCodingLanguage());
-                    m.put("codeSubmission", s.getCodeSubmission());
+                    m.put("reviewable",s.getCodingSnapshot() != null);
+                    if (s.getCodingSnapshot() == null) m.put("codeSubmission", s.getCodeSubmission());
                     m.put("submittedAt", s.getSubmittedAt());
                     return m;
                 })
                 .toList();
         return ResponseEntity.ok(list);
+    }
+
+    @GetMapping("/submissions/{submissionId}")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public CodingReviewService.Snapshot inspect(@PathVariable UUID hiringDriveId,@PathVariable UUID roundId,
+                                                @PathVariable UUID submissionId) throws Exception {
+        resolveCompanyRound(hiringDriveId,roundId);
+        var submission = submissionRepository.findById(submissionId)
+                .filter(s -> s.getRoundAssessment().getInterviewRound().getId().equals(roundId))
+                .orElseThrow(() -> new ResourceNotFoundException("Submission not found."));
+        if (submission.getCodingSnapshot() == null)
+            throw new ResourceNotFoundException("This older submission has no saved test details.");
+        return objectMapper.readValue(submission.getCodingSnapshot(),CodingReviewService.Snapshot.class);
+    }
+
+    @PostMapping("/submissions/{submissionId}/review/{index}")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public CodingReviewService.Report review(@PathVariable UUID hiringDriveId,@PathVariable UUID roundId,
+                    @PathVariable UUID submissionId,@PathVariable int index,
+                    @RequestParam(defaultValue="false") boolean includeAi) throws Exception {
+        var answers = inspect(hiringDriveId,roundId,submissionId).answers();
+        if (index < 0 || index >= answers.size()) throw new IllegalArgumentException("Choose a submitted solution.");
+        return reviews.review(answers.get(index),includeAi);
     }
 
     private InterviewRound resolveCompanyRound(UUID hiringDriveId, UUID roundId) {

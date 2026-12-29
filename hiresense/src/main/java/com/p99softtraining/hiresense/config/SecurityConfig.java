@@ -61,7 +61,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/api/v1/public/**").permitAll()
-                        .anyRequest().authenticated()
+                        .requestMatchers("/api/v1/badges/reviews", "/api/v1/badges/reviews/*")
+                            .hasAnyRole("SUPER_ADMIN", "BADGE_REVIEWER")
+                        .anyRequest().hasAnyRole("SUPER_ADMIN", "COMPANY_ADMIN", "INTERVIEWER", "CANDIDATE")
                 )
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authException) ->

@@ -7,6 +7,7 @@ import com.p99softtraining.hiresense.dto.request.ShortlistCandidatesRequest;
 import com.p99softtraining.hiresense.dto.response.InterviewRoundResponse;
 import com.p99softtraining.hiresense.service.InterviewRoundService;
 import jakarta.validation.Valid;
+import com.p99softtraining.hiresense.service.RoundDecisionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +24,21 @@ import java.util.UUID;
 public class InterviewRoundController {
 
     private final InterviewRoundService interviewRoundService;
+
+    private final RoundDecisionService decisions;
+
+    @GetMapping("/{roundId}/decisions")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public List<RoundDecisionService.Row> review(@PathVariable UUID hiringDriveId, @PathVariable UUID roundId) {
+        return decisions.review(hiringDriveId, roundId);
+    }
+
+    @PostMapping("/{roundId}/decisions")
+    @PreAuthorize("hasRole('COMPANY_ADMIN')")
+    public Map<String, Integer> apply(@PathVariable UUID hiringDriveId, @PathVariable UUID roundId,
+                                     @Valid @RequestBody RoundDecisionService.Batch batch) {
+        return decisions.apply(hiringDriveId, roundId, batch);
+    }
 
     @PostMapping
     @PreAuthorize("hasRole('COMPANY_ADMIN')")

@@ -1,3 +1,5 @@
+import Brand from '../../components/ui/Brand';
+import landscape from '../landscape.svg';
 import React, { useState } from 'react';
 import {
   Box,
@@ -11,7 +13,7 @@ import {
   InputAdornment,
   IconButton,
 } from '@mui/material';
-import { Visibility, VisibilityOff, ArrowBack } from '@mui/icons-material';
+import { Visibility, VisibilityOff } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -43,6 +45,8 @@ function LoginPage() {
       const from = location.state?.from?.pathname;
       if (from && from !== '/login') {
         navigate(from, { replace: true });
+      } else if (user.role === 'BADGE_REVIEWER') {
+        navigate('/appeals', { replace: true });
       } else if (user.role === 'SUPER_ADMIN') {
         navigate('/super-admin/companies', { replace: true });
       } else if (user.role === 'COMPANY_ADMIN') {
@@ -69,46 +73,19 @@ function LoginPage() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        bgcolor: 'background.default',
+        background: 'url(' + landscape + ') right bottom / 100% min(34.72vw, 65vh) no-repeat, linear-gradient(#e4f2ff, #f7fbff)',
         p: 2,
       }}
     >
       <Box sx={{ width: '100%', maxWidth: 420 }}>
-        <Box sx={{ mb: 1.5 }}>
-          <Button
-            component={RouterLink}
-            to="/"
-            size="small"
-            startIcon={<ArrowBack fontSize="small" />}
-            sx={{ color: 'text.secondary' }}
-          >
-            Back to Home
-          </Button>
-        </Box>
-        {/* Logo / Title */}
-        <Box sx={{ textAlign: 'center', mb: 3 }}>
-          <Typography
-            variant="h4"
-            color="primary"
-            fontWeight={700}
-            gutterBottom
-            sx={{ cursor: 'pointer' }}
-            onClick={() => navigate('/')}
-          >
-            HireFlow
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Interview Intelligence System
-          </Typography>
-        </Box>
-
-        <Card>
-          <CardContent sx={{ p: 4 }}>
-            <Typography variant="h5" gutterBottom>
-              Sign In
+        <Box sx={{ textAlign: 'center', mb: 2.5 }}><Brand /></Box>
+        <Card sx={{ boxShadow: '0 16px 48px #12367312', borderRadius: 2 }}>
+          <CardContent sx={{ p: { xs: 2.5, sm: 4 } }}>
+            <Typography component="h1" variant="h5" fontWeight={700} mb={1}>
+              Welcome back
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              Enter your credentials to continue
+            <Typography variant="body2" mb={2}>
+              Sign in to your HireFlow account.
             </Typography>
 
             {error && (
@@ -119,7 +96,7 @@ function LoginPage() {
 
             <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
               <TextField
-                label="Email"
+                label="Email" autoComplete="username"
                 type="email"
                 fullWidth
                 margin="normal"
@@ -135,7 +112,7 @@ function LoginPage() {
               />
 
               <TextField
-                label="Password"
+                label="Password" autoComplete="current-password"
                 type={showPassword ? 'text' : 'password'}
                 fullWidth
                 margin="normal"
@@ -149,6 +126,7 @@ function LoginPage() {
                   endAdornment: (
                     <InputAdornment position="end">
                       <IconButton
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
                         onClick={() => setShowPassword((prev) => !prev)}
                         edge="end"
                         size="small"
@@ -162,7 +140,7 @@ function LoginPage() {
 
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.5 }}>
                 <Typography variant="body2" color="text.secondary">
-                  <RouterLink to="/forgot-password" style={{ fontWeight: 500, color: 'inherit', textDecoration: 'none' }}>
+                  <RouterLink to="/forgot-password" style={{ fontWeight: 500, color: '#205de3', textDecoration: 'none' }}>
                     Forgot password?
                   </RouterLink>
                 </Typography>
@@ -182,29 +160,17 @@ function LoginPage() {
               <Box sx={{ textAlign: 'center', mt: 2 }}>
                 <Typography variant="body2" color="text.secondary">
                   New to HireFlow?{' '}
-                  <RouterLink to="/register" style={{ fontWeight: 500, color: 'inherit' }}>
+                  <RouterLink to="/register" style={{ fontWeight: 500, color: '#205de3' }}>
                     Create an account
                   </RouterLink>
-                  {' · '}
-                  <RouterLink to="/activate-account" style={{ fontWeight: 500, color: 'inherit' }}>
-                    Activate OTP
+                  <br />
+                  <RouterLink to="/activate-account" style={{ fontWeight: 500, color: '#205de3' }}>
+                    Activate account
                   </RouterLink>
                 </Typography>
               </Box>
 
-              {/* Google OAuth temporarily disabled */}
-              {/* <Divider sx={{ my: 3 }}>or</Divider>
-
-              <Button
-                component="a"
-                href={googleLoginUrl}
-                variant="outlined"
-                fullWidth
-                size="large"
-              >
-                Continue with Google
-              </Button> */}
-            </Box>
+              </Box>
           </CardContent>
         </Card>
       </Box>

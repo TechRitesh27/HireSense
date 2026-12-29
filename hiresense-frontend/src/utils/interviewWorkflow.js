@@ -21,7 +21,7 @@ export const WORKFLOW_STEPS = [
     key: 'INTERVIEW_COMPLETED',
     label: 'Evaluated',
     candidateLabel: 'Under Review',
-    description: 'Round completed and scored; ready for shortlisting or final decision.',
+    description: 'The score is ready. Review it to decide the next step.',
   },
   {
     key: 'SELECTED',

@@ -35,6 +35,7 @@ public class BgvService {
     private final HiringDriveRepository hiringDriveRepository;
     private final CandidateRepository candidateRepository;
     private final SecurityService securityService;
+    private final PermissionService permissions;
     private final EmailQueueService emailQueueService;
     private final ActivityLogService activityLogService;
 
@@ -52,6 +53,7 @@ public class BgvService {
             boolean sendEmail,
             List<BgvCheckInput> customChecks
     ) {
+        permissions.requirePermission(securityService.getCurrentUser(),com.p99softtraining.hiresense.enums.Permission.BGV_MANAGE);
         Company company = securityService.getCurrentUserCompany();
         HiringDrive drive = hiringDriveRepository.findById(hiringDriveId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
@@ -130,6 +132,7 @@ public class BgvService {
         if (label == null || label.isBlank()) {
             throw new IllegalArgumentException("Check label is required.");
         }
+        permissions.requirePermission(securityService.getCurrentUser(),com.p99softtraining.hiresense.enums.Permission.BGV_MANAGE);
         Company company = securityService.getCurrentUserCompany();
         User current = securityService.getCurrentUser();
         BgvCase bgvCase = bgvCaseRepository.findByHiringDriveIdAndCandidateId(hiringDriveId, candidateId)
@@ -147,6 +150,7 @@ public class BgvService {
 
     @Transactional
     public Map<String, Object> removeCheckFromCase(UUID hiringDriveId, UUID checkId) {
+        permissions.requirePermission(securityService.getCurrentUser(),com.p99softtraining.hiresense.enums.Permission.BGV_MANAGE);
         Company company = securityService.getCurrentUserCompany();
         User current = securityService.getCurrentUser();
         BgvCheck check = bgvCheckRepository.findById(checkId)
@@ -166,6 +170,7 @@ public class BgvService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getAdminBgvCase(UUID hiringDriveId, UUID candidateId) {
+        permissions.requirePermission(securityService.getCurrentUser(),com.p99softtraining.hiresense.enums.Permission.BGV_VIEW);
         Company company = securityService.getCurrentUserCompany();
         HiringDrive drive = hiringDriveRepository.findById(hiringDriveId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hiring drive not found"));
@@ -179,6 +184,7 @@ public class BgvService {
 
     @Transactional
     public Map<String, Object> reviewCheck(UUID hiringDriveId, UUID checkId, BgvCheckStatus status, String reviewerNotes) {
+        permissions.requirePermission(securityService.getCurrentUser(),com.p99softtraining.hiresense.enums.Permission.BGV_MANAGE);
         Company company = securityService.getCurrentUserCompany();
         User reviewer = securityService.getCurrentUser();
         BgvCheck check = bgvCheckRepository.findById(checkId)
@@ -189,6 +195,8 @@ public class BgvService {
             throw new AccessDeniedException("Access denied");
         }
 
+        if (status == null || (status == BgvCheckStatus.VERIFIED && (check.getEvidenceUrl() == null || check.getEvidenceUrl().isBlank())))
+            throw new IllegalArgumentException("Review the uploaded document before marking it verified.");
         check.setStatus(status);
         check.setReviewerNotes(reviewerNotes);
         check.setVerifiedBy(reviewer.getId());
@@ -222,6 +230,10 @@ public class BgvService {
             throw new AccessDeniedException("Access denied");
         }
 
+        if (check.getStatus() != BgvCheckStatus.PENDING && check.getStatus() != BgvCheckStatus.DISCREPANCY)
+            throw new IllegalStateException("This document has already been submitted.");
+        check.setVerifiedAt(null);
+        check.setVerifiedBy(null);
         check.setEvidenceUrl(evidenceUrl);
         check.setCandidateNotes(candidateNotes);
         check.setStatus(BgvCheckStatus.SUBMITTED);
@@ -241,6 +253,7 @@ public class BgvService {
         boolean anySubmittedOrReview = checks.stream().anyMatch(c ->
                 c.getStatus() == BgvCheckStatus.SUBMITTED || c.getStatus() == BgvCheckStatus.IN_REVIEW || c.getStatus() == BgvCheckStatus.VERIFIED);
 
+        if (!allVerified) bgvCase.setCompletedAt(null);
         if (allVerified) {
             bgvCase.setStatus(BgvCaseStatus.VERIFIED);
             bgvCase.setCompletedAt(LocalDateTime.now());

@@ -2,20 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { Box, Breadcrumbs, Link, Tab, Tabs, Tooltip, Typography } from '@mui/material';
 import { People, MeetingRoom, Insights, EmojiEvents } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { getHiringDrives } from '../../api/hiringDriveApi';
+import api from '../../api/axiosInstance';
 
 const SECTION_LABELS = {
   candidates: 'Candidates',
   rounds: 'Rounds & Tests',
   operations: 'Drive Progress',
-  rankings: 'Shortlist & Decisions',
+  rankings: 'Decisions',
 };
 
 const SECTION_HINTS = {
   candidates: 'Import or review applicants, check Resume Match %, and filter top candidates.',
   rounds: 'Create assessment, coding, AI, or live rounds, generate questions, and invite candidates.',
   operations: 'Monitor hiring drive progress, pending interviews, and interviewer workload.',
-  rankings: 'Compare candidate scores, shortlist for the next round, and record final hiring decisions.',
+  rankings: 'Review scores, advance candidates or make final decisions.',
 };
 
 /**
@@ -33,10 +33,10 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
     }
     if (!hiringDriveId) return;
     let cancelled = false;
-    getHiringDrives()
+    api.get('/hiring-drives/page', { params: { id: hiringDriveId, size: 1 } })
       .then((res) => {
         if (cancelled) return;
-        const found = (res.data || []).find((d) => String(d.id) === String(hiringDriveId));
+        const found = (res.data.items || []).find((d) => String(d.id) === String(hiringDriveId));
         if (found) {
           setFetchedTitle(found.title || found.postTitle || 'Hiring Drive');
         }
@@ -130,25 +130,33 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
             onChange={handleTabChange}
             variant="scrollable"
             scrollButtons="auto"
+            allowScrollButtonsMobile
+            aria-label="Hiring drive sections"
             sx={{
-              bgcolor: '#f4f4f5',
+              bgcolor: 'background.paper',
               borderRadius: 2,
               p: 0.5,
-              border: '1px solid #e4e4e7',
+              border: 1, borderColor: 'divider',
               minHeight: 40,
+              '& .MuiTabs-flexContainer': {
+                display: { xs: 'grid', sm: 'flex' },
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              },
+              '& .MuiTabs-scrollButtons': { display: { xs: 'none', sm: 'inline-flex' } },
               '& .MuiTabs-indicator': { display: 'none' },
               '& .MuiTab-root': {
-                minHeight: 34,
+                minHeight: 42,
+                minWidth: 0,
                 py: 0.5,
-                px: 1.5,
+                px: { xs: 0.25, sm: 1.5 },
                 borderRadius: 1.5,
                 textTransform: 'none',
                 fontWeight: 500,
                 fontSize: '0.825rem',
-                color: '#71717a',
+                color: 'text.secondary',
                 '&.Mui-selected': {
-                  bgcolor: '#ffffff',
-                  color: '#09090b',
+                  bgcolor: '#edf3ff',
+                  color: 'primary.dark',
                   fontWeight: 600,
                   boxShadow: '0 1px 2px rgba(0,0,0,0.06)',
                 },
@@ -159,32 +167,32 @@ function DriveNavHeader({ hiringDriveId, activeTab = 'candidates', driveTitle = 
               value="candidates"
               icon={<People fontSize="small" />}
               iconPosition="start"
-              label="1. Candidates"
+              label="Candidates"
               onClick={() => extraCrumb && handleTabChange(null, 'candidates')}
             />
             <Tab
               value="rounds"
               icon={<MeetingRoom fontSize="small" />}
               iconPosition="start"
-              label="2. Rounds & Tests"
+              label="Rounds & Tests"
               onClick={() => extraCrumb && handleTabChange(null, 'rounds')}
             />
             <Tab
               value="operations"
               icon={<Insights fontSize="small" />}
               iconPosition="start"
-              label="3. Drive Progress"
+              label="Drive Progress"
               onClick={() => extraCrumb && handleTabChange(null, 'operations')}
             />
             <Tab
               value="rankings"
               icon={<EmojiEvents fontSize="small" />}
               iconPosition="start"
-              label="4. Shortlist & Decisions"
+              label="Decisions"
               onClick={() => extraCrumb && handleTabChange(null, 'rankings')}
             />
           </Tabs>
-          {SECTION_HINTS[activeTab] && (
+          {activeTab !== 'rankings' && SECTION_HINTS[activeTab] && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
               {SECTION_HINTS[activeTab]}
             </Typography>

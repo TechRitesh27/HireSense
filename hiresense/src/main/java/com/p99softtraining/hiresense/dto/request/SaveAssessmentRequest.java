@@ -32,6 +32,8 @@ public class SaveAssessmentRequest {
         private Integer correctOptionIndex;
     }
 
+    public record TestCase(String input, String expected, boolean hidden) {}
+
     @Getter
     @Setter
     public static class CodingChallenge {
@@ -40,5 +42,9 @@ public class SaveAssessmentRequest {
         private String prompt;
         private String defaultLanguage;
         private String starterCode;
+        private String methodName;
+        private String signature;
+        private String approachGuide;
+        private List<TestCase> testCases;
     }
 }

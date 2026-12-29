@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import {
-  WorkOutline,
+  WorkOutline, Verified,
   AccountBalanceWallet,
   Description,
   AdminPanelSettings,
@@ -30,6 +30,13 @@ const ALL_NAV_ITEMS = [
     icon: <Description fontSize="small" />,
     path: '/admin/documents',
     perms: ['DOCUMENTS_VIEW', 'DOCUMENTS_MANAGE', 'DOCUMENTS_SIGN'],
+  },
+  {
+    section: 'Organization',
+    label: 'Company verification',
+    icon: <Verified fontSize="small" />,
+    path: '/admin/verification',
+    perms: ['TEAM_MANAGE'],
   },
   {
     section: 'Organization',

@@ -1,22 +1,22 @@
 import { createTheme } from '@mui/material/styles';
 
 /**
- * HireFlow Global Design System (shadcn/ui-inspired Zinc + Indigo palette).
+ * HireFlow Global Design System (navy and blue palette).
  * Applied globally via ThemeProvider in App.js so every MUI component
  * and custom UI primitive shares consistent tokens, borders, and focus rings.
  */
 const tokens = {
-  bg: '#fafafa',
+  bg: '#f5f8fc',
   surface: '#ffffff',
-  muted: '#f4f4f5',
-  border: '#e4e4e7',
-  borderHover: '#d4d4d8',
-  textPrimary: '#09090b',
-  textSecondary: '#71717a',
-  primary: '#18181b',
-  primaryHover: '#27272a',
-  accent: '#4f46e5',
-  accentHover: '#4338ca',
+  muted: '#edf3fc',
+  border: '#dce4ef',
+  borderHover: '#b5c4da',
+  textPrimary: '#102349',
+  textSecondary: '#546681',
+  primary: '#205de3',
+  primaryHover: '#1747b8',
+  accent: '#205de3',
+  accentHover: '#1747b8',
   danger: '#dc2626',
   dangerHover: '#b91c1c',
   success: '#059669',
@@ -28,13 +28,13 @@ const theme = createTheme({
   palette: {
     primary: {
       main: tokens.primary,
-      light: '#3f3f46',
-      dark: '#09090b',
-      contrastText: '#fafafa',
+      light: '#6796ff',
+      dark: tokens.primaryHover,
+      contrastText: '#f5f8fc',
     },
     secondary: {
       main: tokens.accent,
-      light: '#6366f1',
+      light: '#6796ff',
       dark: tokens.accentHover,
       contrastText: '#ffffff',
     },
@@ -76,10 +76,14 @@ const theme = createTheme({
   components: {
     MuiCssBaseline: {
       styleOverrides: {
+        ':focus-visible, .MuiButtonBase-root.Mui-focusVisible': {
+          outline: '3px solid #568aff',
+          outlineOffset: 2,
+        },
         'html, body': {
           backgroundColor: tokens.bg,
           color: tokens.textPrimary,
-          overflowX: 'hidden',
+          overflowX: 'clip',
         },
       },
     },
@@ -90,8 +94,8 @@ const theme = createTheme({
       styleOverrides: {
         root: {
           textTransform: 'none',
-          fontWeight: 500,
-          borderRadius: 8,
+          fontWeight: 600,
+          borderRadius: 9,
           fontSize: '0.875rem',
           transition: 'all 150ms cubic-bezier(0.4, 0, 0.2, 1)',
         },
@@ -107,7 +111,7 @@ const theme = createTheme({
         },
         containedPrimary: {
           backgroundColor: tokens.primary,
-          color: '#fafafa',
+          color: '#f5f8fc',
           '&:hover': {
             backgroundColor: tokens.primaryHover,
           },
@@ -163,13 +167,13 @@ const theme = createTheme({
           fontSize: '0.875rem',
           transition: 'box-shadow 150ms ease, border-color 150ms ease',
           '& .MuiOutlinedInput-notchedOutline': {
-            borderColor: tokens.border,
+            borderColor: tokens.borderHover,
           },
           '&:hover .MuiOutlinedInput-notchedOutline': {
             borderColor: tokens.borderHover,
           },
           '&.Mui-focused': {
-            boxShadow: '0 0 0 3px rgba(24, 24, 27, 0.08)',
+            boxShadow: '0 0 0 3px rgba(32, 93, 227, 0.08)',
           },
           '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
             borderColor: tokens.primary,
@@ -208,7 +212,7 @@ const theme = createTheme({
           backgroundColor: tokens.bg,
           '& .MuiTableCell-head': {
             color: tokens.textSecondary,
-            fontWeight: 500,
+            fontWeight: 600,
             fontSize: '0.75rem',
             textTransform: 'uppercase',
             letterSpacing: '0.04em',
@@ -224,7 +228,7 @@ const theme = createTheme({
         root: {
           transition: 'background-color 120ms ease',
           '&:hover': {
-            backgroundColor: '#fafafa',
+            backgroundColor: '#f5f8fc',
           },
           '&:last-child td': {
             borderBottom: 0,

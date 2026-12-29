@@ -41,9 +41,10 @@ public class AiAssessmentGenerator {
         String safeTopics = (topics == null || topics.isBlank()) ? "OOP, DSA, OS, DBMS, Networking" : topics.trim();
         String safeDiff = (difficulty == null || difficulty.isBlank()) ? "MEDIUM" : difficulty.trim().toUpperCase();
         int boundedMcqs = Math.max(0, Math.min(mcqCount, 30));
-        int boundedCoding = includeCoding ? Math.max(1, Math.min(codingCount, 5)) : Math.max(0, Math.min(codingCount, 5));
+        int boundedCoding = includeCoding ? Math.max(1, Math.min(codingCount, 5)) : 0;
         String lang = (codingLanguage == null || codingLanguage.isBlank()) ? "java" : codingLanguage.trim().toLowerCase();
 
+        CodingProblems.language(lang);
         try {
             String variationSeed = UUID.randomUUID().toString().substring(0, 6);
             String prompt = String.format(
@@ -64,7 +65,11 @@ public class AiAssessmentGenerator {
                     boundedMcqs,
                     boundedMcqs,
                     boundedCoding > 0
-                            ? "array of " + boundedCoding + " distinct coding problems strictly aligned with [" + safeTopics + "], each with 'id', 'title', 'prompt' (clear problem statement with Input/Output examples and constraints), 'defaultLanguage': '" + lang + "', 'starterCode'"
+                            ? "array of " + boundedCoding + " distinct coding problems strictly aligned with [" + safeTopics + "], each with 'id', 'title', 'prompt' (clear problem statement with Input/Output examples and constraints), 'defaultLanguage': '" + lang + "', 'methodName' (descriptive lower camel case, never a reserved word), " +
+                                "'signature' (choose ARRAY for int[] numbers, TARGET for int[] numbers and int target, TEXT for ASCII text, or NUMBER for int number). " +
+                                "Every function returns one signed 32-bit integer. Give constraints and exact return semantics, no stdin parsing in prompt. " +
+                                "Include 'approachGuide' for reviewers with optimal complexity and alternative trade-offs, and 'testCases' with 2 examples and 4 distinct hidden edge cases. " +
+                                "Each case has 'input' string (space separated numbers on one line, target on second line, or one line of text or one integer), 'expected' integer as a string, 'hidden' boolean. Check every result. Never reveal hidden cases in the prompt."
                             : "[]"
             );
             SaveAssessmentRequest aiResult = chatClient.prompt()
@@ -74,32 +79,64 @@ public class AiAssessmentGenerator {
                     .call()
                     .entity(SaveAssessmentRequest.class);
 
-            if (aiResult != null && ((boundedMcqs == 0) || (aiResult.getMcqs() != null && !aiResult.getMcqs().isEmpty()))) {
+            if (validDraft(aiResult, boundedMcqs, boundedCoding)) {
+                if (aiResult.getMcqs() != null) {
+                    aiResult.setMcqs(new ArrayList<>(aiResult.getMcqs()));
+                    Collections.shuffle(aiResult.getMcqs());
+                }
+                aiResult.setCodingChallenge(boundedCoding > 0 ? aiResult.getCodingChallenges().get(0) : null);
                 normalizeIds(aiResult);
                 return aiResult;
             }
         } catch (Exception ex) {
-            log.warn("LLM assessment generation unavailable ({}); using curated topic bank fallback.", ex.getMessage());
+            log.warn("LLM assessment generation unavailable ({}); using curated topic bank fallback.", ex.getClass().getSimpleName());
         }
 
         return generateDeterministic(safeTopics, safeDiff, boundedMcqs, boundedCoding, lang);
+    }
+
+    static boolean validDraft(SaveAssessmentRequest draft, int mcqs, int coding) {
+        if (draft == null || draft.getTitle() == null || draft.getTitle().isBlank()
+                || draft.getDurationMinutes() == null || draft.getDurationMinutes() < 5) return false;
+        var questions = draft.getMcqs() == null ? List.<SaveAssessmentRequest.McqQuestion>of() : draft.getMcqs();
+        var challenges = draft.getCodingChallenges() == null ? List.<SaveAssessmentRequest.CodingChallenge>of() : draft.getCodingChallenges();
+        if (questions.size() != mcqs || challenges.size() != coding) return false;
+        try {
+            CodingProblems.validate(challenges);
+            for (var p : challenges) {
+                int open = CodingProblems.visible(p).examples().size();
+                if (!CodingProblems.structured(p) || open < 2 || CodingProblems.cases(p).size() - open < 4
+                        || p.getApproachGuide() == null || p.getApproachGuide().isBlank()) return false;
+            }
+        } catch (IllegalArgumentException ex) { return false; }
+        Set<String> seen = new LinkedHashSet<>();
+        for (var q : questions) {
+            if (q == null || q.getQuestion() == null || q.getQuestion().isBlank()
+                    || !seen.add(q.getQuestion().strip().toLowerCase(java.util.Locale.ROOT))
+                    || q.getCorrectOptionIndex() == null || q.getCorrectOptionIndex() < 0 || q.getCorrectOptionIndex() >= 4
+                    || q.getOptions() == null || q.getOptions().size() != 4
+                    || q.getOptions().stream().anyMatch(o -> o == null || o.isBlank())
+                    || q.getOptions().stream().map(String::strip).distinct().count() != 4) return false;
+        }
+        for (var c : challenges) {
+            if (c == null || c.getTitle() == null || c.getTitle().isBlank()
+                    || c.getPrompt() == null || c.getPrompt().isBlank()
+                    || !seen.add(c.getPrompt().strip().toLowerCase(java.util.Locale.ROOT))) return false;
+        }
+        return true;
     }
 
     private void normalizeIds(SaveAssessmentRequest req) {
         if (req.getMcqs() != null) {
             for (int i = 0; i < req.getMcqs().size(); i++) {
                 SaveAssessmentRequest.McqQuestion q = req.getMcqs().get(i);
-                if (q.getId() == null || q.getId().isBlank()) {
-                    q.setId("q" + (i + 1) + "_" + UUID.randomUUID().toString().substring(0, 4));
-                }
+                q.setId("q" + (i + 1) + "_" + UUID.randomUUID().toString().substring(0, 4));
             }
         }
         if (req.getCodingChallenges() != null) {
             for (int i = 0; i < req.getCodingChallenges().size(); i++) {
                 SaveAssessmentRequest.CodingChallenge cc = req.getCodingChallenges().get(i);
-                if (cc.getId() == null || cc.getId().isBlank()) {
-                    cc.setId("c" + (i + 1) + "_" + UUID.randomUUID().toString().substring(0, 4));
-                }
+                cc.setId("c" + (i + 1) + "_" + UUID.randomUUID().toString().substring(0, 4));
             }
             if (req.getCodingChallenge() == null && !req.getCodingChallenges().isEmpty()) {
                 req.setCodingChallenge(req.getCodingChallenges().get(0));
@@ -207,9 +244,9 @@ public class AiAssessmentGenerator {
                         List.of("200", "401", "403", "500"), 1)
         );
 
-        if (lower.contains("oop") || lower.contains("java")) topicPool.addAll(oopJava);
+        if (lower.contains("oop") || lower.matches("(?s).*\\bjava\\b.*")) topicPool.addAll(oopJava);
         if (lower.contains("dsa") || lower.contains("algorithm") || lower.contains("data structure")) topicPool.addAll(dsa);
-        if (lower.contains("os") || lower.contains("operating")) topicPool.addAll(os);
+        if (lower.matches("(?s).*\\bos\\b.*") || lower.contains("operating")) topicPool.addAll(os);
         if (lower.contains("dbms") || lower.contains("sql") || lower.contains("database")) topicPool.addAll(dbms);
         if (lower.contains("network") || lower.contains("tcp") || lower.contains("http") || lower.contains("rest")) topicPool.addAll(network);
         if (lower.contains("react") || lower.contains("js") || lower.contains("javascript") || lower.contains("ui")
@@ -255,49 +292,12 @@ public class AiAssessmentGenerator {
         }
 
         SaveAssessmentRequest req = new SaveAssessmentRequest();
-        req.setTitle(topics + " (" + difficulty + ") Assessment");
+        req.setTitle((topicPool.isEmpty() && mcqCount > 0 ? "General practice" : topics) + " (question bank)");
         req.setDurationMinutes(Math.max(15, finalCount * 2 + codingCount * 25));
         req.setMcqs(selected);
 
         if (codingCount > 0) {
-            List<String[]> codingPool = new ArrayList<>(List.of(
-                    new String[]{
-                            "Two Sum",
-                            "Problem:\nGiven an array of integers `nums` and an integer `target`, return the indices of the two numbers such that they add up to `target`.\nYou may assume each input has exactly one solution, and you may not use the same element twice.\n\nExample 1:\nInput: nums = [2, 7, 11, 15], target = 9\nOutput: [0, 1]\n\nExample 2:\nInput: nums = [3, 2, 4], target = 6\nOutput: [1, 2]\n\nConstraints:\n- 2 <= nums.length <= 10^4\n- Aim for O(n) time complexity."
-                    },
-                    new String[]{
-                            "Valid Parentheses",
-                            "Problem:\nGiven a string `s` containing only the characters '(', ')', '{', '}', '[' and ']', determine if the input string is valid.\nBrackets must close in the correct order and match the same type.\n\nExample 1:\nInput: s = \"()[]{}\"\nOutput: true\n\nExample 2:\nInput: s = \"(]\"\nOutput: false\n\nConstraints:\n- 1 <= s.length <= 10^4\n- Expected complexity: O(n) time, O(n) space."
-                    },
-                    new String[]{
-                            "First Non-Repeating Character",
-                            "Problem:\nGiven a string `s`, find the first non-repeating character in it and return its 0-based index. If every character repeats, return -1.\n\nExample 1:\nInput: s = \"hiresense\"\nOutput: 0 ('h' appears once)\n\nExample 2:\nInput: s = \"aabbcc\"\nOutput: -1\n\nConstraints:\n- 1 <= s.length <= 10^5\n- Expected complexity: O(n) time."
-                    },
-                    new String[]{
-                            "Longest Substring Without Repeating Characters",
-                            "Problem:\nGiven a string `s`, find the length of the longest substring without duplicate characters.\n\nExample 1:\nInput: s = \"abcabcbb\"\nOutput: 3 (\"abc\")\n\nExample 2:\nInput: s = \"bbbbb\"\nOutput: 1 (\"b\")\n\nConstraints:\n- 0 <= s.length <= 5 * 10^4\n- Expected complexity: O(n) using sliding window."
-                    },
-                    new String[]{
-                            "Merge Overlapping Intervals",
-                            "Problem:\nGiven an array of intervals where intervals[i] = [start_i, end_i], merge all overlapping intervals and return an array of the non-overlapping intervals.\n\nExample 1:\nInput: intervals = [[1,3],[2,6],[8,10],[15,18]]\nOutput: [[1,6],[8,10],[15,18]]\n\nExample 2:\nInput: intervals = [[1,4],[4,5]]\nOutput: [[1,5]]\n\nConstraints:\n- 1 <= intervals.length <= 10^4\n- Expected complexity: O(n log n) time."
-                    },
-                    new String[]{
-                            "Reverse Words in a String",
-                            "Problem:\nGiven an input string `s`, reverse the order of the words. A word is defined as a sequence of non-space characters. Return a single string with words separated by a single space (no leading/trailing spaces).\n\nExample 1:\nInput: s = \"  hello   world  \"\nOutput: \"world hello\"\n\nConstraints:\n- 1 <= s.length <= 10^4"
-                    }
-            ));
-            Collections.shuffle(codingPool);
-            int actualCoding = Math.min(codingCount, codingPool.size());
-            List<SaveAssessmentRequest.CodingChallenge> challenges = new ArrayList<>();
-            for (int i = 0; i < actualCoding; i++) {
-                String[] picked = codingPool.get(i);
-                SaveAssessmentRequest.CodingChallenge cc = new SaveAssessmentRequest.CodingChallenge();
-                cc.setId("c" + (i + 1) + "_" + UUID.randomUUID().toString().substring(0, 4));
-                cc.setTitle(picked[0] + " (" + difficulty + ")");
-                cc.setDefaultLanguage(lang);
-                cc.setPrompt(picked[1]);
-                challenges.add(cc);
-            }
+            var challenges = CodingBank.sample(codingCount, lang);
             req.setCodingChallenges(challenges);
             req.setCodingChallenge(challenges.get(0));
         }

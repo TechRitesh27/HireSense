@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import VerificationRequests from '../../components/admin/VerificationRequests';
+import { friendlyError } from '../../utils/friendlyError';
+import useDirectory from '../../utils/useDirectory';
+import React, { useEffect, useState } from 'react';
 import {
-  Box, Typography, Button, Table, TableBody, TableCell,
+  Alert, Box, Typography, Button, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Paper, Chip, Dialog,
   DialogTitle, DialogContent, DialogActions, TextField, Stack,
   CircularProgress, IconButton, Tooltip,
   Select, MenuItem, InputLabel, FormControl,
-  Tabs, Tab, Collapse,
+  Tabs, Tab, Collapse, Checkbox, FormControlLabel,
 } from '@mui/material';
 import {
   Add, Upload, Link as LinkIcon, FilterList, Visibility, Refresh, UploadFile, Restore,
@@ -14,8 +17,8 @@ import { useForm } from 'react-hook-form';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { DriveNavHeader, PageLoader, DataPagination, usePagination } from '../../components/ui';
-import { getCandidates, createCandidate, recalculateAtsScores, uploadCandidatesExcel, importCandidatesFromUrl, bulkAtsFilter, reopenCandidate } from '../../api/candidateApi';
+import { DriveNavHeader, PageLoader, DataPagination } from '../../components/ui';
+import { createCandidate, recalculateAtsScores, uploadCandidatesExcel, importCandidatesFromUrl, bulkAtsFilter, reopenCandidate } from '../../api/candidateApi';
 import { uploadPublicResume } from '../../api/publicApi';
 import { getRounds } from '../../api/roundApi';
 import { getCandidateWorkflowColor, getCandidateWorkflowHint, getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
@@ -24,8 +27,6 @@ function AdminCandidatesPage() {
   const { hiringDriveId } = useParams();
   const navigate = useNavigate();
 
-  const [candidates, setCandidates] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -52,6 +53,10 @@ function AdminCandidatesPage() {
   const [atsTopN, setAtsTopN] = useState('');
   const [atsRejectBelow, setAtsRejectBelow] = useState(false);
   const [atsTargetRoundId, setAtsTargetRoundId] = useState('');
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [notify, setNotify] = useState(false);
+  const validMinimum = minAtsFilter === '' || (Number.isInteger(+minAtsFilter) && +minAtsFilter >= 0 && +minAtsFilter <= 100);
+  const validLimit = !atsTopN || (Number.isInteger(+atsTopN) && +atsTopN > 0 && +atsTopN <= 2147483647);
   const [atsProcessing, setAtsProcessing] = useState(false);
   const [recalculatingAts, setRecalculatingAts] = useState(false);
   const [uploadingResume, setUploadingResume] = useState(false);
@@ -59,24 +64,24 @@ function AdminCandidatesPage() {
 
   const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm();
 
-  const fetchCandidates = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setLoading(true);
-      const [res, rRes] = await Promise.all([
-        getCandidates(hiringDriveId),
-        getRounds(hiringDriveId).catch(() => ({ data: [] })),
-      ]);
-      setCandidates(res.data);
-      setRounds(rRes.data || []);
-      if (rRes.data?.length > 0 && !atsTargetRoundId) {
-        setAtsTargetRoundId(rRes.data[0].id);
-      }
-    } catch {
-      if (!silent) setError('Failed to load candidates.');
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [hiringDriveId, atsTargetRoundId]);
+  const { items: candidates, total, loading, error: loadError, reload: fetchCandidates, pagination } =
+    useDirectory('/hiring-drives/' + hiringDriveId + '/candidates/page', {
+      q: searchQuery.trim(), status: statusFilter === 'ALL' ? undefined : statusFilter,
+      minimum: validMinimum && minAtsFilter ? minAtsFilter : undefined, byMatch: atsSortDesc,
+    });
+  const [roundsFailed, setRoundsFailed] = useState(false);
+  const [roundRetry, setRoundRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setRounds([]);
+    setRoundsFailed(false);
+    getRounds(hiringDriveId).then(({ data }) => {
+      if (!active) return;
+      setRounds(data);
+      setAtsTargetRoundId(data[0]?.id || '');
+    }).catch(() => { if (active) setRoundsFailed(true); });
+    return () => { active = false; };
+  }, [hiringDriveId, roundRetry]);
 
   const handleBulkAtsFilter = async () => {
     setAtsProcessing(true);
@@ -88,47 +93,27 @@ function AdminCandidatesPage() {
         topN: atsTopN !== '' ? Number(atsTopN) : null,
         targetRoundId: atsTargetRoundId || null,
         rejectBelow: atsRejectBelow,
-        sendEmail: true,
+        sendEmail: notify,
       });
       setSuccess(
-        `ATS Filter applied: ${res.data?.advancedCount ?? 0} advanced` +
-        (atsRejectBelow ? `, ${res.data?.rejectedCount ?? 0} rejected & emailed.` : '.')
+        `Screening complete. ${res.data?.advancedCount ?? 0} advanced` +
+        (atsRejectBelow ? `, ${res.data?.rejectedCount ?? 0} rejected.` : '.')
       );
       fetchCandidates();
     } catch (err) {
-      setError(err.response?.data || 'ATS filtering failed.');
+      setError(friendlyError(err, 'We could not finish screening. Refresh the list before trying again.'));
     } finally {
       setAtsProcessing(false);
+      setReviewOpen(false);
+      setNotify(false);
     }
   };
 
   const activeFilterCount = [
-    searchQuery.trim() !== '',
     statusFilter !== 'ALL',
     minAtsFilter !== '',
     atsTopN !== '',
   ].filter(Boolean).length;
-
-  const displayedCandidates = candidates
-    .filter((c) => {
-      if (statusFilter !== 'ALL' && c.status !== statusFilter) return false;
-      if (minAtsFilter !== '' && (c.jdMatchScore ?? -1) < Number(minAtsFilter)) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const hay = `${c.fullName || ''} ${c.email || ''} ${c.collegeName || ''} ${c.currentCompany || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
-    .slice()
-    .sort((a, b) => {
-      if (!atsSortDesc) return 0;
-      return (b.jdMatchScore ?? -1) - (a.jdMatchScore ?? -1);
-    });
-
-  const candidatesPg = usePagination(displayedCandidates, 10);
-
-  useEffect(() => { fetchCandidates(); }, [fetchCandidates]);
 
   // Auto-refresh silently while any candidate resume is still analyzing in the background
   const hasAnalyzing = candidates.some(
@@ -140,7 +125,7 @@ function AdminCandidatesPage() {
     let attempts = 0;
     const timer = setInterval(() => {
       attempts += 1;
-      fetchCandidates(true);
+      fetchCandidates();
       if (attempts >= 12) {
         clearInterval(timer);
       }
@@ -162,7 +147,7 @@ function AdminCandidatesPage() {
       setAddOpen(false);
       fetchCandidates();
     } catch (err) {
-      setError(err.response?.data || 'Failed to save candidate.');
+      setError(friendlyError(err, 'Failed to save candidate.'));
     } finally {
       setSubmitting(false);
     }
@@ -179,7 +164,7 @@ function AdminCandidatesPage() {
       setUploadedResumeName(res.data.fileName || file.name);
       setSuccess(`Uploaded "${res.data.fileName || file.name}". Click Save to attach it.`);
     } catch (err) {
-      setError(err.response?.data || 'Resume upload failed (PDF/DOCX up to 5MB).');
+      setError(friendlyError(err, 'Resume upload failed (PDF/DOCX up to 5MB).'));
     } finally {
       setUploadingResume(false);
       e.target.value = '';
@@ -206,7 +191,7 @@ function AdminCandidatesPage() {
       setReopenTarget(null);
       fetchCandidates();
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to reopen candidate.');
+      setError(friendlyError(err, 'Failed to reopen candidate.'));
     } finally {
       setSubmitting(false);
     }
@@ -218,10 +203,10 @@ function AdminCandidatesPage() {
     setSuccess('');
     try {
       const res = await recalculateAtsScores(hiringDriveId);
-      setSuccess(`Queued ATS recalculation for ${res.data?.queuedCount ?? 0} candidate(s) with resumes. Refresh in a few seconds to see updated scores.`);
+      setSuccess(`Updating match scores for ${res.data?.queuedCount ?? 0} people with resumes. Refresh in a few seconds to see updated scores.`);
       setTimeout(() => fetchCandidates(), 3000);
     } catch (err) {
-      setError(err.response?.data || 'Failed to recalculate ATS scores.');
+      setError(friendlyError(err, 'Failed to recalculate match scores.'));
     } finally {
       setRecalculatingAts(false);
     }
@@ -276,7 +261,7 @@ function AdminCandidatesPage() {
       setUploadFile(null);
       fetchCandidates();
     } catch (err) {
-      setError(err.response?.data || 'Upload failed.');
+      setError(friendlyError(err, 'Upload failed.'));
     } finally {
       setSubmitting(false);
     }
@@ -296,7 +281,7 @@ function AdminCandidatesPage() {
       setImportUrl('');
       fetchCandidates();
     } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data || 'Import failed. Make sure the sheet is publicly accessible.';
+      const msg = friendlyError(err, 'Import failed. Make sure the sheet is publicly accessible.');
       setImportUrlError(msg);
     } finally {
       setSubmitting(false);
@@ -309,7 +294,8 @@ function AdminCandidatesPage() {
 
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: { xs: 'wrap', sm: 'nowrap' }, gap: 1.5 }}>
         <Typography variant="h5" noWrap>Candidates</Typography>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'nowrap', alignItems: 'center', flexShrink: 0 }}>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
+          <VerificationRequests drive={hiringDriveId} onSaved={message => { setSuccess(message); fetchCandidates(); }} />
           <Button
             variant={filtersOpen || activeFilterCount > 0 ? 'contained' : 'outlined'}
             color={filtersOpen || activeFilterCount > 0 ? 'secondary' : 'inherit'}
@@ -317,7 +303,7 @@ function AdminCandidatesPage() {
             onClick={() => setFiltersOpen((v) => !v)}
             sx={{ whiteSpace: 'nowrap' }}
           >
-            {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters & ATS'}
+            {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters & screening'}
           </Button>
           <Button
             variant="contained"
@@ -338,15 +324,17 @@ function AdminCandidatesPage() {
       />
 
       {/* Collapsible Filters & ATS Screening Drawer */}
+      <Stack direction="row" alignItems="center" gap={2} mb={2}>
+        <TextField type="search" label="Search by name, email, company or skill" size="small"
+          inputProps={{ maxLength: 120 }} fullWidth sx={{ maxWidth: 480 }} value={searchQuery}
+          onChange={e => setSearchQuery(e.target.value)} />
+        {!loading && !loadError && <Typography variant="body2" role="status">{total} found</Typography>}
+      </Stack>
+      {roundsFailed && <Alert severity="warning" action={<Button onClick={() => setRoundRetry(v => v + 1)}>Try again</Button>}>
+        We could not load the rounds. You can still search candidates.
+      </Alert>}
       <Collapse in={filtersOpen}>
         <Paper variant="outlined" sx={{ p: 2, mb: 2, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
-          <TextField
-            label="Search Name / Email"
-            size="small"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            sx={{ minWidth: 200 }}
-          />
           <TextField
             select
             label="Status"
@@ -368,18 +356,18 @@ function AdminCandidatesPage() {
             variant={atsSortDesc ? 'contained' : 'outlined'}
             onClick={() => setAtsSortDesc((v) => !v)}
           >
-            {atsSortDesc ? 'ATS: High → Low' : 'Default Order'}
+            {atsSortDesc ? 'Match: High → Low' : 'Default Order'}
           </Button>
           <TextField
-            label="Min ATS (%)"
+            label="Min. match (%)" error={!validMinimum} inputProps={{ min: 0, max: 100 }}
             type="number"
             size="small"
             value={minAtsFilter}
-            onChange={(e) => setMinAtsFilter(e.target.value)}
+            onChange={(e) => { setMinAtsFilter(e.target.value); if (!(+e.target.value > 0)) setAtsRejectBelow(false); }}
             sx={{ width: 120 }}
           />
           <TextField
-            label="Top N"
+            label="Limit" error={!validLimit} inputProps={{ min: 1 }}
             type="number"
             size="small"
             value={atsTopN}
@@ -389,7 +377,7 @@ function AdminCandidatesPage() {
           {rounds.length > 0 && (
             <TextField
               select
-              label="Advance To Round"
+              label="Move to round"
               size="small"
               value={atsTargetRoundId}
               onChange={(e) => setAtsTargetRoundId(e.target.value)}
@@ -404,17 +392,19 @@ function AdminCandidatesPage() {
             size="small"
             variant={atsRejectBelow ? 'contained' : 'outlined'}
             color={atsRejectBelow ? 'error' : 'inherit'}
+            aria-pressed={atsRejectBelow}
+            disabled={!validMinimum || !(+minAtsFilter > 0)}
             onClick={() => setAtsRejectBelow((v) => !v)}
           >
-            {atsRejectBelow ? 'Auto-Reject Below: ON' : 'Auto-Reject Below: OFF'}
+            {atsRejectBelow ? 'Reject below minimum (on)' : 'Reject below minimum (off)'}
           </Button>
           <Button
             size="small"
             variant="contained"
-            disabled={atsProcessing}
-            onClick={handleBulkAtsFilter}
+            disabled={atsProcessing || roundsFailed || !atsTargetRoundId || !!loadError || loading || !validLimit || !validMinimum || Boolean(searchQuery.trim()) || statusFilter !== 'ALL'}
+            onClick={() => setReviewOpen(true)}
           >
-            {atsProcessing ? 'Applying...' : 'Apply ATS Shortlist'}
+            {atsProcessing ? 'Applying...' : 'Review screening'}
           </Button>
           <Button
             size="small"
@@ -423,20 +413,46 @@ function AdminCandidatesPage() {
             disabled={recalculatingAts}
             onClick={handleRecalculateAts}
           >
-            {recalculatingAts ? 'Recalculating...' : 'Recalculate ATS'}
+            {recalculatingAts ? 'Recalculating...' : 'Refresh scores'}
           </Button>
           {activeFilterCount > 0 && (
             <Button
               size="small"
-              onClick={() => { setSearchQuery(''); setStatusFilter('ALL'); setMinAtsFilter(''); setAtsTopN(''); }}
+              onClick={() => { setSearchQuery(''); setStatusFilter('ALL'); setMinAtsFilter(''); setAtsTopN(''); setAtsRejectBelow(false); }}
             >
               Clear
             </Button>
           )}
+          {!rounds.length && !roundsFailed && <Typography variant="body2">Add a round before screening candidates.</Typography>}
+          {(!validLimit || !validMinimum) && <Alert severity="warning">Enter a whole number from 0 to 100 for the match score and a positive whole number for the limit.</Alert>}
+          {(searchQuery.trim() || statusFilter !== 'ALL') && (
+            <Typography variant="body2" color="text.secondary" sx={{ width: '100%' }}>
+              Clear the search and status filters to screen everyone in this drive.
+            </Typography>
+          )}
         </Paper>
       </Collapse>
 
-      {loading ? (
+      <Dialog open={reviewOpen} onClose={() => { if (!atsProcessing) { setReviewOpen(false); setNotify(false); } }} maxWidth="sm" fullWidth>
+        <DialogTitle>Review screening for this drive</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            <Typography>This applies across all pages. Only new applicants with a resume score who have not started a round are eligible.</Typography>
+            <Typography>Move {atsTopN ? 'the top ' + atsTopN + ' applicants, including ties,' : 'all eligible applicants'}
+              {minAtsFilter ? ' with at least a ' + minAtsFilter + '% match' : ''} to {rounds.find(r => r.id === atsTargetRoundId)?.name}.</Typography>
+            {atsRejectBelow ? <Alert severity="warning">Reject eligible applicants below {minAtsFilter}%. Anyone who meets the minimum but falls outside the limit stays open for review.</Alert> :
+              <Typography>Keep all other applications open for review.</Typography>}
+            <FormControlLabel label="Email candidates whose status changes" control={<Checkbox checked={notify} disabled={atsProcessing} onChange={e => setNotify(e.target.checked)} />} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={atsProcessing} onClick={() => { setReviewOpen(false); setNotify(false); }}>Cancel</Button>
+          <Button variant="contained" disabled={atsProcessing} onClick={handleBulkAtsFilter}>{atsProcessing ? 'Saving...' : 'Confirm screening'}</Button>
+        </DialogActions>
+      </Dialog>
+      {loadError ? (
+        <Alert severity="error" action={<Button onClick={fetchCandidates}>Try again</Button>}>{loadError}</Alert>
+      ) : loading ? (
         <PageLoader variant="table" message="Loading candidates..." />
       ) : (
         <TableContainer component={Paper} variant="outlined">
@@ -445,20 +461,20 @@ function AdminCandidatesPage() {
               <TableRow sx={{ bgcolor: 'grey.50' }}>
                 <TableCell><b>Candidate</b></TableCell>
                 <TableCell><b>Experience / Education</b></TableCell>
-                <TableCell><b>ATS Score</b></TableCell>
+                <TableCell><b>Resume match</b></TableCell>
                 <TableCell><b>Status</b></TableCell>
                 <TableCell align="center"><b>Actions</b></TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {displayedCandidates.length === 0 ? (
+              {candidates.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                     No candidates match the current filter
                   </TableCell>
                 </TableRow>
               ) : (
-                candidatesPg.pagedItems.map((c) => (
+                candidates.map((c) => (
                   <TableRow key={c.id} hover>
                     <TableCell>
                       <Typography variant="body2" fontWeight={600}>{c.fullName}</Typography>
@@ -500,7 +516,7 @@ function AdminCandidatesPage() {
                           <Chip label="Parse Failed" color="error" size="small" variant="outlined" />
                         </Tooltip>
                       ) : c.resumeProfileStatus === 'PARSED' ? (
-                        <Tooltip title="Resume parsed, but this hiring drive has no Required Skills configured for ATS %">
+                        <Tooltip title="Add required skills to this drive to see a match score.">
                           <Chip label="Parsed (No JD Skills)" color="info" size="small" variant="outlined" />
                         </Tooltip>
                       ) : c.resumeUrl ? (
@@ -512,6 +528,8 @@ function AdminCandidatesPage() {
                     <TableCell>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                         <Chip label={getCandidateWorkflowLabel(c.status)} color={getCandidateWorkflowColor(c.status)} size="small" />
+                        {c.verificationStatus && <Chip size="small" color={c.verificationStatus === 'VERIFIED' ? 'success' : 'default'}
+                          label={'Documents / ' + c.verificationStatus.replaceAll('_',' ').toLowerCase()} />}
                         {c.currentRoundName && c.status !== 'REJECTED' && (
                           <Chip label={`Round: ${c.currentRoundName}`} size="small" color="info" variant="outlined" />
                         )}
@@ -557,12 +575,7 @@ function AdminCandidatesPage() {
               )}
             </TableBody>
           </Table>
-          <DataPagination
-            count={candidatesPg.totalCount}
-            page={candidatesPg.page}
-            rowsPerPage={candidatesPg.rowsPerPage}
-            onPageChange={candidatesPg.setPage}
-            onRowsPerPageChange={candidatesPg.setRowsPerPage}
+          <DataPagination {...pagination}
           />
         </TableContainer>
       )}
@@ -638,7 +651,7 @@ function AdminCandidatesPage() {
           ) : addMode === 'excel' ? (
             <Box sx={{ mt: 1.5 }}>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Upload an Excel file (<code>.xlsx</code> / <code>.xls</code>). Include a <b>Resume URL</b> column (Google Drive / public PDF link) so ATS scores are calculated automatically.
+                Upload an Excel file (<code>.xlsx</code> / <code>.xls</code>). Include a <b>Resume URL</b> column (Google Drive / public PDF link) so match scores are calculated automatically.
               </Typography>
               <input
                 type="file"
@@ -656,7 +669,7 @@ function AdminCandidatesPage() {
             <Box sx={{ mt: 1.5 }}>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 Paste a Google Sheets link or a direct link to an Excel file (<code>.xlsx</code>).
-                For Google Sheets, set sharing to <b>Anyone with the link → Viewer</b>. Include a <b>Resume URL</b> column to auto-calculate ATS scores.
+                For Google Sheets, set sharing to <b>Anyone with the link → Viewer</b>. Include a <b>Resume URL</b> column to auto-calculate match scores.
               </Typography>
               <TextField
                 label="Spreadsheet URL"

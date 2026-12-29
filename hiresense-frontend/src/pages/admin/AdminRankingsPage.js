@@ -27,12 +27,14 @@ import {
   CancelOutlined,
   Visibility,
 } from '@mui/icons-material';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import RoundReview from './RoundReview';
+import { useAuth } from '../../context/AuthContext';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
 import { PageHeader, StatusBadge, EmptyState, DriveNavHeader, PageLoader, DataPagination, usePagination } from '../../components/ui';
-import { getRankings, getOverallRankings } from '../../api/rankingApi';
-import { getRounds, shortlistCandidates, autoShortlistCandidates } from '../../api/roundApi';
+import { getOverallRankings } from '../../api/rankingApi';
+import { getRounds } from '../../api/roundApi';
 import { updateCandidateDecision } from '../../api/candidateApi';
 import { getCandidateWorkflowLabel } from '../../utils/interviewWorkflow';
 import { tokens } from '../../theme/theme';
@@ -52,13 +54,16 @@ function AdminRankingsPage() {
   const { hiringDriveId } = useParams();
   const navigate = useNavigate();
 
-  const [tab, setTab] = useState('overall');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('view') === 'overall' ? 'overall' : 'round';
+  const { hasPermission } = useAuth();
+  const canDecide = hasPermission('RANKINGS_DECIDE');
   const [rounds, setRounds] = useState([]);
-  const [selectedRound, setSelectedRound] = useState('');
-  const [roundRankings, setRoundRankings] = useState([]);
+  const round = rounds.find(r => r.id === params.get('round')) || rounds[0];
+  const selectedRound = round?.id || '';
+  const next = rounds[rounds.indexOf(round) + 1];
   const [overallRankings, setOverallRankings] = useState([]);
   const overallPg = usePagination(overallRankings, 10);
-  const roundPg = usePagination(roundRankings, 10);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -69,13 +74,6 @@ function AdminRankingsPage() {
   const [decisionNotes, setDecisionNotes] = useState('');
   const [sendEmail, setSendEmail] = useState(true);
   const [savingDecision, setSavingDecision] = useState(false);
-
-  // Round-by-round shortlisting state
-  const [selectedForShortlist, setSelectedForShortlist] = useState([]);
-  const [shortlisting, setShortlisting] = useState(false);
-  const [autoMinScore, setAutoMinScore] = useState('');
-  const [autoTopN, setAutoTopN] = useState('');
-  const [autoRejectRemaining, setAutoRejectRemaining] = useState(true);
 
   const loadOverall = useCallback(async () => {
     try {
@@ -91,44 +89,24 @@ function AdminRankingsPage() {
   }, [hiringDriveId]);
 
   useEffect(() => {
-    const fetchRounds = async () => {
-      try {
-        const res = await getRounds(hiringDriveId);
-        setRounds(res.data);
-        if (res.data.length > 0) {
-          setSelectedRound(res.data[0].id);
-        }
-      } catch {
-        setError('Failed to load rounds.');
-      }
-    };
-    fetchRounds();
-    loadOverall();
-  }, [hiringDriveId, loadOverall]);
+    let active = true;
+    setRounds([]);
+    getRounds(hiringDriveId)
+      .then(res => { if (active) setRounds(res.data); })
+      .catch(() => { if (active) setError('Failed to load rounds.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [hiringDriveId]);
 
   useEffect(() => {
-    if (tab !== 'round' || !selectedRound) return;
-    const fetchRoundRankings = async () => {
-      try {
-        setLoading(true);
-        setError('');
-        const res = await getRankings(hiringDriveId, selectedRound);
-        setRoundRankings(res.data);
-      } catch {
-        setError('Failed to load round rankings.');
-        setRoundRankings([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchRoundRankings();
-  }, [hiringDriveId, selectedRound, tab]);
+    if (tab === 'overall') loadOverall();
+  }, [tab, loadOverall]);
 
   const openDecisionDialog = (candidate, defaultStatus) => {
     setDecisionTarget(candidate);
     setDecisionStatus(defaultStatus);
     setDecisionNotes(candidate.decisionNotes || '');
-    setSendEmail(defaultStatus === 'SELECTED' || defaultStatus === 'REJECTED');
+    setSendEmail(false);
   };
 
   const handleSaveDecision = async () => {
@@ -144,74 +122,14 @@ function AdminRankingsPage() {
       );
       setSuccess(
         `Updated decision for ${decisionTarget.fullName} to ${decisionStatus}` +
-        (sendEmail && decisionStatus !== 'INTERVIEW_COMPLETED' ? ' (email queued).' : '.')
+        (sendEmail && decisionStatus !== 'INTERVIEW_COMPLETED' ? ' (email requested).' : '.')
       );
       setDecisionTarget(null);
       await loadOverall();
     } catch (err) {
-      setError(err.response?.data || 'Failed to update decision.');
+      setError(err.response?.data?.message || 'Failed to update decision.');
     } finally {
       setSavingDecision(false);
-    }
-  };
-
-  const toggleShortlistSelection = (candidateId) => {
-    setSelectedForShortlist((prev) =>
-      prev.includes(candidateId) ? prev.filter((id) => id !== candidateId) : [...prev, candidateId]
-    );
-  };
-
-  const handleShortlistSelected = async (notifyByEmail) => {
-    if (!selectedRound || selectedForShortlist.length === 0) return;
-    setShortlisting(true);
-    try {
-      const currentIdx = rounds.findIndex((r) => r.id === selectedRound);
-      const nextRound = currentIdx >= 0 && currentIdx + 1 < rounds.length ? rounds[currentIdx + 1] : null;
-      await shortlistCandidates(hiringDriveId, selectedRound, {
-        candidateIds: selectedForShortlist,
-        nextRoundId: nextRound ? nextRound.id : null,
-        sendEmail: notifyByEmail,
-      });
-      setSuccess(
-        `Shortlisted ${selectedForShortlist.length} candidate(s)` +
-        (notifyByEmail ? ' and queued email notifications.' : '.')
-      );
-      setSelectedForShortlist([]);
-      const res = await getRankings(hiringDriveId, selectedRound);
-      setRoundRankings(res.data);
-    } catch (err) {
-      setError(err.response?.data || 'Failed to shortlist candidates.');
-    } finally {
-      setShortlisting(false);
-    }
-  };
-
-  const handleAutoShortlist = async () => {
-    if (!selectedRound) return;
-    setShortlisting(true);
-    setError('');
-    setSuccess('');
-    try {
-      const currentIdx = rounds.findIndex((r) => r.id === selectedRound);
-      const nextRound = currentIdx >= 0 && currentIdx + 1 < rounds.length ? rounds[currentIdx + 1] : null;
-      const res = await autoShortlistCandidates(hiringDriveId, selectedRound, {
-        minScore: autoMinScore !== '' ? Number(autoMinScore) : null,
-        topN: autoTopN !== '' ? Number(autoTopN) : null,
-        nextRoundId: nextRound ? nextRound.id : null,
-        sendEmail: true,
-        rejectRemaining: autoRejectRemaining,
-      });
-      setSuccess(
-        `Auto-shortlisted ${res.data?.shortlistedCount ?? 0} candidate(s)` +
-        (nextRound ? ` to ${nextRound.name}` : '') +
-        (autoRejectRemaining ? ' and rejected/emailed remaining.' : '.')
-      );
-      const rRes = await getRankings(hiringDriveId, selectedRound);
-      setRoundRankings(rRes.data);
-    } catch (err) {
-      setError(err.response?.data || 'Failed to auto-shortlist candidates.');
-    } finally {
-      setShortlisting(false);
     }
   };
 
@@ -220,8 +138,7 @@ function AdminRankingsPage() {
       <DriveNavHeader hiringDriveId={hiringDriveId} activeTab="rankings" />
 
       <PageHeader
-        title="Candidate Leaderboard & Evidence"
-        subtitle="Compare candidates across rounds with skill-wise evaluation evidence and record final hiring decisions."
+        title="Hiring decisions"
       />
 
       <ToastBridge
@@ -242,23 +159,23 @@ function AdminRankingsPage() {
           borderBottom: `1px solid ${tokens.border}`,
         }}
       >
-        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
-          <Tab value="overall" label="Overall Leaderboard & Skill Evidence" />
-          <Tab value="round" label="Per-Round Rankings" />
+        <Tabs value={tab} onChange={(_, view) => setParams({ view, round: selectedRound })}>
+          <Tab value="round" label="Round decisions" />
+          <Tab value="overall" label="Overall results" />
         </Tabs>
 
         {tab === 'round' && rounds.length > 0 && (
           <TextField
             select
-            label="Interview Round"
+            label="Round"
             size="small"
             value={selectedRound}
-            onChange={(e) => setSelectedRound(e.target.value)}
-            sx={{ minWidth: 220, mb: 1 }}
+            onChange={(e) => setParams({ round: e.target.value })}
+            sx={{ minWidth: 220, maxWidth: '100%', mb: 1 }}
           >
             {rounds.map((r) => (
               <MenuItem key={r.id} value={r.id}>
-                {r.name} ({r.roundType})
+                Round {r.roundOrder} / {r.name}
               </MenuItem>
             ))}
           </TextField>
@@ -396,7 +313,7 @@ function AdminRankingsPage() {
                                 size="small"
                                 variant="outlined"
                                 startIcon={<CheckCircleOutline fontSize="small" />}
-                                onClick={() => openDecisionDialog(c, 'SELECTED')}
+                                disabled={!canDecide} onClick={() => openDecisionDialog(c, 'SELECTED')}
                               >
                                 Select
                               </Button>
@@ -405,7 +322,7 @@ function AdminRankingsPage() {
                                 variant="outlined"
                                 color="error"
                                 startIcon={<CancelOutlined fontSize="small" />}
-                                onClick={() => openDecisionDialog(c, 'REJECTED')}
+                                disabled={!canDecide} onClick={() => openDecisionDialog(c, 'REJECTED')}
                               >
                                 Reject
                               </Button>
@@ -427,141 +344,13 @@ function AdminRankingsPage() {
             />
           </TableContainer>
         )
-      ) : roundRankings.length === 0 ? (
-        <EmptyState
-          icon={<EmojiEvents />}
-          title="No scores for this round yet"
-          description="Scores appear here once interviewers submit their sessions for the selected round."
-        />
+      ) : round ? (
+        <RoundReview key={selectedRound} driveId={hiringDriveId} round={round} next={next}
+          onSaved={(message, failure) => failure ? setError(failure) : setSuccess(message)} />
       ) : (
-        <Box>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 1.5,
-              mb: 2,
-              p: 1.5,
-              borderRadius: 2,
-              bgcolor: tokens.bg,
-              border: `1px solid ${tokens.border}`,
-            }}
-          >
-            <Typography variant="body2" fontWeight={600} sx={{ mr: 1 }}>
-              Auto-Shortlist:
-            </Typography>
-            <TextField
-              label="Min Score (%)"
-              type="number"
-              size="small"
-              placeholder={String(rounds.find((r) => r.id === selectedRound)?.cutoffScore ?? 0)}
-              value={autoMinScore}
-              onChange={(e) => setAutoMinScore(e.target.value)}
-              sx={{ width: 130 }}
-            />
-            <TextField
-              label="Top N (optional)"
-              type="number"
-              size="small"
-              placeholder="e.g. 10"
-              value={autoTopN}
-              onChange={(e) => setAutoTopN(e.target.value)}
-              sx={{ width: 140 }}
-            />
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={autoRejectRemaining}
-                  onChange={(e) => setAutoRejectRemaining(e.target.checked)}
-                />
-              }
-              label={<Typography variant="caption">Eliminate &amp; email others</Typography>}
-            />
-            <Button
-              size="small"
-              variant="contained"
-              disabled={shortlisting}
-              onClick={handleAutoShortlist}
-            >
-              {shortlisting ? 'Processing...' : 'Run Auto-Shortlist'}
-            </Button>
-          </Box>
-
-          {selectedForShortlist.length > 0 && (
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, p: 1.5, borderRadius: 2, bgcolor: tokens.muted, border: `1px solid ${tokens.border}` }}>
-              <Typography variant="body2" fontWeight={600}>
-                {selectedForShortlist.length} candidate(s) selected for shortlisting
-              </Typography>
-              <Box sx={{ display: 'flex', gap: 1 }}>
-                <Button size="small" variant="outlined" disabled={shortlisting} onClick={() => handleShortlistSelected(false)}>
-                  Shortlist Only
-                </Button>
-                <Button size="small" variant="contained" disabled={shortlisting} onClick={() => handleShortlistSelected(true)}>
-                  Shortlist &amp; Queue Email
-                </Button>
-              </Box>
-            </Box>
-          )}
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell width={44} />
-                  <TableCell width={80}>Rank</TableCell>
-                  <TableCell>Candidate</TableCell>
-                  <TableCell>Email</TableCell>
-                  <TableCell>Shortlist Status</TableCell>
-                  <TableCell align="right">Round Score</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {roundPg.pagedItems.map((r) => {
-                  const medalColor = r.rank <= 3 ? MEDAL_COLORS[r.rank - 1] : null;
-                  const isChecked = selectedForShortlist.includes(r.candidateId);
-                  return (
-                    <TableRow key={r.candidateId}>
-                      <TableCell padding="checkbox">
-                        <Checkbox
-                          size="small"
-                          checked={isChecked}
-                          onChange={() => toggleShortlistSelection(r.candidateId)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontWeight: 700 }}>
-                          {medalColor && <EmojiEvents sx={{ fontSize: 16, color: medalColor }} />}
-                          #{r.rank}
-                        </Box>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" fontWeight={600}>{r.fullName}</Typography>
-                      </TableCell>
-                      <TableCell>{r.email}</TableCell>
-                      <TableCell>
-                        <StatusBadge
-                          label={r.shortlisted ? 'Shortlisted' : 'Pending'}
-                          variant={r.shortlisted ? 'success' : 'neutral'}
-                        />
-                      </TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                        {r.roundScore.toFixed(1)}%
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-            <DataPagination
-              count={roundPg.totalCount}
-              page={roundPg.page}
-              rowsPerPage={roundPg.rowsPerPage}
-              onPageChange={roundPg.setPage}
-              onRowsPerPageChange={roundPg.setRowsPerPage}
-            />
-          </TableContainer>
-        </Box>
+        <Button variant="contained" onClick={() => navigate('/admin/hiring-drives/' + hiringDriveId + '/rounds')}>
+          Set up your first round
+        </Button>
       )}
 
       {/* Human-in-the-Loop Decision Dialog */}
@@ -605,7 +394,7 @@ function AdminRankingsPage() {
               }
               label={
                 <Typography variant="body2">
-                  Queue email notification to {decisionTarget?.email}
+                  Email {decisionTarget?.email} with the decision and notes
                 </Typography>
               }
             />

@@ -1,17 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import { friendlyError } from '../../utils/friendlyError';
+import useDirectory from '../../utils/useDirectory';
+import React, { useState } from 'react';
 import {
-  Box, Typography, Button, Card, CardContent, CardActions,
+  Alert, Box, Typography, Button, Card, CardContent, CardActions,
   Chip, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Grid, CircularProgress, Stack,
   IconButton, FormControlLabel, Checkbox, Divider, Paper, Collapse, Autocomplete,
 } from '@mui/material';
-import { Add, ArrowForward, Campaign, DeleteOutline, HelpOutline, AutoAwesome } from '@mui/icons-material';
+import { Add, WorkOutline, ArrowForward, Campaign, DeleteOutline, HelpOutline, AutoAwesome } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { PageLoader } from '../../components/ui';
-import { getHiringDrives, createHiringDrive, updateHiringDriveStatus, updateAcceptingApplications, updateHiringDrivePost, suggestRequiredSkills } from '../../api/hiringDriveApi';
+import { DataPagination, PageLoader } from '../../components/ui';
+import { createHiringDrive, updateHiringDriveStatus, updateAcceptingApplications, updateHiringDrivePost, suggestRequiredSkills } from '../../api/hiringDriveApi';
 
 const STATUS_COLORS = {
   DRAFT: 'default',
@@ -24,8 +26,11 @@ const STATUS_OPTIONS = ['DRAFT', 'ACTIVE', 'COMPLETED', 'CANCELLED'];
 
 function AdminHiringDrivesPage() {
   const navigate = useNavigate();
-  const [drives, setDrives] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
+  const { items: drives, loading, reload: fetchDrives, error: loadError, pagination } =
+    useDirectory('/hiring-drives/page', { q: query.trim(), status: status || undefined }, 12);
+  const filtering = Boolean(query || status);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -34,7 +39,7 @@ function AdminHiringDrivesPage() {
 
   // Edit / Publish Hiring Post later dialog
   const [postDrive, setPostDrive] = useState(null);
-  const [guideOpen, setGuideOpen] = useState(() => localStorage.getItem('hf_hide_admin_guide') !== '1');
+  const [guideOpen, setGuideOpen] = useState(() => localStorage.getItem('hf_hide_admin_guide') === '0');
   const [postForm, setPostForm] = useState({
     publishedToBoard: true,
     title: '',
@@ -59,20 +64,6 @@ function AdminHiringDrivesPage() {
 
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm();
 
-  const fetchDrives = async () => {
-    try {
-      setLoading(true);
-      const res = await getHiringDrives();
-      setDrives(res.data);
-    } catch {
-      setError('Failed to load hiring drives.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchDrives(); }, []);
-
   const handleCreate = async (data) => {
     setSubmitting(true);
     try {
@@ -96,11 +87,13 @@ function AdminHiringDrivesPage() {
       setSkillSuggestions([]);
       setPublishOnCreate(false);
       setCreateCustomFields([]);
+      setQuery('');
+      setStatus('');
       setCreateOpen(false);
       setSuccess('Hiring drive created (1 credit deducted).');
       fetchDrives();
     } catch (err) {
-      setError(err.response?.data || 'Failed to create hiring drive.');
+      setError(friendlyError(err, 'Failed to create hiring drive.'));
     } finally {
       setSubmitting(false);
     }
@@ -151,7 +144,7 @@ function AdminHiringDrivesPage() {
       setPostDrive(null);
       fetchDrives();
     } catch (err) {
-      setError(err.response?.data || 'Failed to update hiring post.');
+      setError(friendlyError(err, 'Failed to update hiring post.'));
     } finally {
       setSavingPost(false);
     }
@@ -162,15 +155,15 @@ function AdminHiringDrivesPage() {
       await updateHiringDriveStatus(driveId, newStatus);
       fetchDrives();
     } catch (err) {
-      setError(err.response?.data || 'Failed to update status.');
+      setError(friendlyError(err, 'Failed to update status.'));
     }
   };
 
   return (
     <AdminLayout>
       <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-        <Typography variant="h5">Hiring Drives</Typography>
-        <Stack direction="row" spacing={1}>
+        <Typography component="h1" variant="h5" fontWeight={700}>Hiring drives</Typography>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
           <Button
             size="small"
             variant="outlined"
@@ -183,16 +176,18 @@ function AdminHiringDrivesPage() {
           >
             {guideOpen ? 'Hide Guide' : 'How It Works'}
           </Button>
-          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
-            New Drive
-          </Button>
+          {(drives.length > 0 || filtering) && (
+            <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
+              New drive
+            </Button>
+          )}
         </Stack>
       </Box>
 
       <Collapse in={guideOpen}>
         <Paper variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'grey.50' }}>
           <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1.5 }}>
-            How Hiring Works — 4 Simple Steps
+            How hiring works
           </Typography>
           <Grid container spacing={2}>
             {[
@@ -223,14 +218,44 @@ function AdminHiringDrivesPage() {
         onClearSuccess={() => setSuccess('')}
       />
 
-      {loading ? (
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} mb={3}>
+          <TextField
+            size="small" fullWidth label="Search by title, skill or location"
+            type="search" inputProps={{ maxLength: 120 }} value={query} onChange={e => setQuery(e.target.value)}
+          />
+          <TextField
+            select size="small" label="Status" value={status || 'all'}
+            onChange={e => setStatus(e.target.value === 'all' ? '' : e.target.value)}
+            sx={{ minWidth: 180 }}
+          >
+            <MenuItem value="all">All statuses</MenuItem>
+            {STATUS_OPTIONS.map(option => (
+              <MenuItem key={option} value={option}>{option[0] + option.slice(1).toLowerCase()}</MenuItem>
+            ))}
+          </TextField>
+      </Stack>
+
+      {loadError ? (
+        <Alert severity="error" action={<Button onClick={fetchDrives}>Try again</Button>}>{loadError}</Alert>
+      ) : loading ? (
         <PageLoader variant="cards" message="Loading hiring drives..." />
-      ) : drives.length === 0 ? (
-        <Box sx={{ textAlign: 'center', mt: 8 }}>
-          <Typography color="text.secondary">No hiring drives yet. Create one to get started.</Typography>
-        </Box>
+      ) : !filtering && drives.length === 0 ? (
+        <Paper variant="outlined" sx={{ textAlign: 'center', px: 3, py: 6 }}>
+          <WorkOutline color="primary" fontSize="large" />
+          <Typography variant="h6" component="h2" my={1}>Create your first hiring drive</Typography>
+          <Typography color="text.secondary" variant="body2" mb={3}>
+            A drive keeps applications, interviews and decisions for one role together.
+          </Typography>
+          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>Create drive</Button>
+        </Paper>
       ) : (
         <Grid container spacing={2}>
+          {!drives.length && (
+            <Grid item xs={12} textAlign="center" role="status">
+              <Typography>No drives match your filters.</Typography>
+              <Button onClick={() => { setQuery(''); setStatus(''); }}>Clear filters</Button>
+            </Grid>
+          )}
           {drives.map((drive) => {
             const skills = (drive.requiredSkills || '')
               .split(',')
@@ -238,20 +263,20 @@ function AdminHiringDrivesPage() {
               .filter(Boolean);
             const summaryText = drive.jobDescription || drive.description || 'No description provided.';
             return (
-            <Grid item xs={12} sm={6} md={4} key={drive.id}>
+            <Grid item xs={12} sm={6} md={6} xl={4} key={drive.id}>
               <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                     <Typography variant="h6" fontWeight={600} sx={{ fontSize: '1rem', lineHeight: 1.3 }}>
                       {drive.title}
                     </Typography>
-                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', justifyContent: 'flex-end', flexShrink: 0 }}>
+                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                       {drive.publishedToBoard && (
                         <Chip label="Public Post" color="primary" size="small" variant="outlined" />
                       )}
                       {drive.status === 'ACTIVE' && (
                         <Chip
-                          label={drive.acceptingApplications !== false ? 'Apps Open' : 'Apps Closed'}
+                          label={drive.acceptingApplications !== false ? 'Applications open' : 'Applications closed'}
                           color={drive.acceptingApplications !== false ? 'success' : 'warning'}
                           size="small"
                           variant="outlined"
@@ -301,14 +326,14 @@ function AdminHiringDrivesPage() {
                   </Typography>
 
                   {/* Status change */}
-                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 'auto', pt: 0.5 }}>
+                  <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mt: 'auto', pt: 0.5 }}>
                     <TextField
                       select
                       size="small"
                       label="Drive Status"
                       value={drive.status}
                       onChange={(e) => handleStatusChange(drive.id, e.target.value)}
-                      sx={{ flex: 1 }}
+                      sx={{ flex: 1, minWidth: 128 }}
                     >
                       {STATUS_OPTIONS.map((s) => (
                         <MenuItem key={s} value={s}>{s}</MenuItem>
@@ -331,7 +356,7 @@ function AdminHiringDrivesPage() {
                         }}
                         sx={{ whiteSpace: 'nowrap', height: 40 }}
                       >
-                        {drive.acceptingApplications !== false ? 'Close Apps' : 'Reopen Apps'}
+                        {drive.acceptingApplications !== false ? 'Close applications' : 'Reopen applications'}
                       </Button>
                     )}
                   </Stack>
@@ -374,6 +399,8 @@ function AdminHiringDrivesPage() {
           })}
         </Grid>
       )}
+
+      <DataPagination {...pagination} />
 
       {/* Create Dialog */}
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)} maxWidth="md" fullWidth>

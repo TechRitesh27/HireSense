@@ -2,6 +2,8 @@ package com.p99softtraining.hiresense.controller;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.p99softtraining.hiresense.service.CodingProblems;
+import com.p99softtraining.hiresense.service.CodingReviewService;
 import com.p99softtraining.hiresense.dto.EducationEntry;
 import com.p99softtraining.hiresense.dto.ExperienceEntry;
 import com.p99softtraining.hiresense.dto.request.CandidateProfileUpdateRequest;
@@ -51,6 +53,7 @@ public class CandidatePortalController {
     private final EvaluationResultRepository evaluationResultRepository;
     private final AiInterviewSessionRepository aiInterviewSessionRepository;
     private final CodeRunnerService codeRunnerService;
+    private final com.p99softtraining.hiresense.service.BadgeService badges;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Value("${app.timezone:Asia/Kolkata}")
@@ -89,6 +92,7 @@ public class CandidatePortalController {
                     return p;
                 });
 
+        if (request.getCareer() != null) profile.setCareer(request.getCareer());
         profile.setPhone(request.getPhone());
         profile.setExperienceType(request.getExperienceType() != null ? request.getExperienceType() : "FRESHER");
         profile.setExperienceYears(request.getExperienceYears() != null ? request.getExperienceYears() : 0.0);
@@ -110,6 +114,11 @@ public class CandidatePortalController {
                     profile.setDegree(first.getDegree());
                     profile.setBranch(first.getBranch());
                     profile.setGraduationYear(first.getGraduationYear());
+                } else {
+                    profile.setCollegeName(null);
+                    profile.setDegree(null);
+                    profile.setBranch(null);
+                    profile.setGraduationYear(null);
                 }
             } catch (Exception ignored) {
             }
@@ -125,6 +134,10 @@ public class CandidatePortalController {
                             .mapToDouble(e -> e.getYears() != null ? e.getYears() : 0.0)
                             .sum();
                     profile.setExperienceYears(total);
+                } else {
+                    profile.setCurrentCompany(null);
+                    profile.setCurrentRole(null);
+                    profile.setExperienceYears(0.0);
                 }
             } catch (Exception ignored) {
             }
@@ -186,7 +199,10 @@ public class CandidatePortalController {
         }
 
         Candidate candidate = candidateMapper.toEntity(request, drive);
+        // Capture only what the applicant chose to include. Later profile edits stay private.
+        candidate.setCareer(request.getCareer());
         Candidate saved = candidateRepository.save(candidate);
+        if (request.isShareIdentity()) badges.share(saved);
 
         // Also sync/save to reusable CandidateAccountProfile so future applies are 1-click!
         CandidateAccountProfile profile = accountProfileRepository.findByUserId(user.getId())
@@ -225,8 +241,7 @@ public class CandidatePortalController {
     private CandidateAccountProfile hydrateProfileFromLatestApplication(User user) {
         CandidateAccountProfile profile = new CandidateAccountProfile();
         profile.setUser(user);
-        candidateRepository.findByEmailIgnoreCaseOrderByCreatedAtDesc(user.getEmail()).stream()
-                .findFirst()
+        candidateRepository.findFirstByEmailIgnoreCaseOrderByCreatedAtDesc(user.getEmail())
                 .ifPresent(latest -> {
                     profile.setPhone(latest.getPhone());
                     profile.setExperienceType(latest.getExperienceType());
@@ -249,6 +264,9 @@ public class CandidatePortalController {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("fullName", user.getFullName());
         m.put("email", user.getEmail());
+        m.put("career",p.getCareer());
+        m.put("emailVerified", user.isEmailVerified());
+        m.put("identityBadge", badges.identity(user));
         m.put("phone", p.getPhone() != null ? p.getPhone() : "");
         m.put("experienceType", p.getExperienceType() != null ? p.getExperienceType() : "FRESHER");
         m.put("experienceYears", p.getExperienceYears() != null ? p.getExperienceYears() : 0.0);
@@ -268,20 +286,12 @@ public class CandidatePortalController {
     }
 
     private Map<String, Object> computeTrackRecord(String email) {
-        List<Candidate> apps = candidateRepository.findByEmailIgnoreCaseOrderByCreatedAtDesc(email);
-        List<EvaluationResult> allEvals = new ArrayList<>();
-        for (Candidate app : apps) {
-            allEvals.addAll(evaluationResultRepository.findAllByCandidateIdAndHiringDriveId(app.getId(), app.getHiringDrive().getId()));
-        }
-        List<EvaluationResult> scored = allEvals.stream().filter(e -> e.getTotalScore() != null).toList();
-        double avg = scored.stream().mapToDouble(EvaluationResult::getTotalScore).average().orElse(0.0);
-        double best = scored.stream().mapToDouble(EvaluationResult::getTotalScore).max().orElse(0.0);
-        Map<String, Object> tr = new LinkedHashMap<>();
-        tr.put("drivesParticipated", apps.size());
-        tr.put("roundsEvaluated", scored.size());
-        tr.put("averageScore", Math.round(avg * 10.0) / 10.0);
-        tr.put("bestScore", Math.round(best * 10.0) / 10.0);
-        return tr;
+        var totals = candidateRepository.trackRecord(email);
+        Double avg = totals.get("averageScore", Double.class);
+        Double best = totals.get("bestScore", Double.class);
+        return Map.of("drivesParticipated", totals.get("applications"), "roundsEvaluated", totals.get("evaluated"),
+                "averageScore", avg == null ? 0.0 : Math.round(avg * 10.0) / 10.0,
+                "bestScore", best == null ? 0.0 : best);
     }
 
     private <T> List<T> parseJsonList(String json, TypeReference<List<T>> typeRef) {
@@ -365,6 +375,7 @@ public class CandidatePortalController {
             item.put("hiringDriveId", drive.getId());
             item.put("driveTitle", drive.getTitle());
             item.put("companyName", drive.getCompany().getName());
+            item.put("badgeCompany", drive.getCompany().getId());
             item.put("status", c.getStatus());
             item.put("decisionNotes", c.getDecisionNotes());
             item.put("appliedAt", c.getCreatedAt());
@@ -372,6 +383,7 @@ public class CandidatePortalController {
             item.put("rounds", roundSchedules);
             result.add(item);
         }
+        badges.addCompanies(result);
         return ResponseEntity.ok(result);
     }
 
@@ -386,12 +398,15 @@ public class CandidatePortalController {
                 .collect(java.util.stream.Collectors.toSet());
 
         java.time.LocalDate today = java.time.LocalDate.now();
-        List<PublicDriveResponse> open = hiringDriveRepository.findAll().stream()
+        var drives = hiringDriveRepository.findAll().stream()
                 .filter(d -> d.getStatus() == HiringDriveStatus.ACTIVE
                         && d.isAcceptingApplications()
                         && (d.getEndDate() == null || !d.getEndDate().isBefore(today))
                         && d.getPublicSlug() != null)
-                .map(d -> PublicDriveResponse.builder()
+                .toList();
+        var verified = badges.companies(drives.stream().map(d -> d.getCompany().getId()).distinct().toList());
+        var open = drives.stream().map(d -> PublicDriveResponse.builder()
+                        .companyBadge(verified.get(d.getCompany().getId()))
                         .hiringDriveId(d.getId())
                         .title(d.getTitle())
                         .companyName(d.getCompany().getName())
@@ -464,14 +479,8 @@ public class CandidatePortalController {
                 }).toList();
 
         boolean isPureMcqRound = round.getRoundType() == com.p99softtraining.hiresense.enums.RoundType.ASSESSMENT;
-        List<SaveAssessmentRequest.CodingChallenge> challenges = new ArrayList<>();
-        if (!isPureMcqRound) {
-            if (parsed.getCodingChallenges() != null && !parsed.getCodingChallenges().isEmpty()) {
-                challenges.addAll(parsed.getCodingChallenges());
-            } else if (parsed.getCodingChallenge() != null) {
-                challenges.add(parsed.getCodingChallenge());
-            }
-        }
+        var challenges = isPureMcqRound ? List.<CodingProblems.PublicProblem>of()
+                : CodingReviewService.problems(parsed).stream().map(CodingProblems::visible).toList();
         resp.put("mcqs", sanitizedMcqs);
         resp.put("codingChallenge", challenges.isEmpty() ? null : challenges.get(0));
         resp.put("codingChallenges", challenges);
@@ -524,44 +533,41 @@ public class CandidatePortalController {
         }
         double mcqScore = mcqs.isEmpty() ? 0.0 : Math.round((correct * 100.0 / mcqs.size()) * 100.0) / 100.0;
 
-        String combinedCode = request.getCodeSubmission();
-        if (request.getCodeSubmissions() != null && !request.getCodeSubmissions().isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            request.getCodeSubmissions().forEach((k, v) -> {
-                if (v != null && !v.isBlank()) {
-                    sb.append("// === ").append(k).append(" ===\n").append(v).append("\n\n");
-                }
-            });
-            if (!sb.isEmpty()) {
-                combinedCode = sb.toString().trim();
-            }
-        }
+        boolean mcqOnly = round.getRoundType() == com.p99softtraining.hiresense.enums.RoundType.ASSESSMENT;
+        var problems = mcqOnly ? List.<SaveAssessmentRequest.CodingChallenge>of() : CodingReviewService.problems(parsed);
+        var snapshot = CodingReviewService.capture(problems,mcqs,request);
+        String combinedCode = snapshot.answers().stream().map(a -> "// " + a.problem().getTitle() + " (" + a.language() + ")\n"
+                + CodingProblems.source(a)).collect(java.util.stream.Collectors.joining("\n\n"));
 
         AssessmentSubmission submission = new AssessmentSubmission();
         submission.setRoundAssessment(assessment);
         submission.setCandidate(candidate);
         submission.setAnswersJson(objectMapper.writeValueAsString(answers));
-        submission.setCodeSubmission(combinedCode);
+        submission.setCodeSubmission(combinedCode.isEmpty() ? null : combinedCode);
+        submission.setCodingSnapshot(objectMapper.writeValueAsString(snapshot));
         submission.setCodingLanguage(request.getCodingLanguage());
         submission.setMcqScore(mcqScore);
         submission.setSubmittedAt(LocalDateTime.now());
         submissionRepository.save(submission);
 
-        // Record MCQ score into EvaluationResult for this round
-        EvaluationResult evalResult = evaluationResultRepository
-                .findByCandidateIdAndHiringDriveIdAndInterviewRoundId(
-                        candidate.getId(), round.getHiringDrive().getId(), round.getId())
-                .orElseGet(() -> {
-                    EvaluationResult r = new EvaluationResult();
-                    r.setCandidate(candidate);
-                    r.setHiringDrive(round.getHiringDrive());
-                    r.setInterviewRound(round);
-                    return r;
-                });
-        boolean passedCutoff = round.getCutoffScore() == null || mcqScore >= round.getCutoffScore();
-        evalResult.setTotalScore(mcqScore);
-        evalResult.setShortlisted(passedCutoff);
-        evaluationResultRepository.save(evalResult);
+        // Coding-only submissions need review before they contribute to rankings.
+        if (!mcqs.isEmpty() && problems.isEmpty()) {
+            // Record MCQ score into EvaluationResult for this round
+            EvaluationResult evalResult = evaluationResultRepository
+                    .findByCandidateIdAndHiringDriveIdAndInterviewRoundId(
+                            candidate.getId(), round.getHiringDrive().getId(), round.getId())
+                    .orElseGet(() -> {
+                        EvaluationResult r = new EvaluationResult();
+                        r.setCandidate(candidate);
+                        r.setHiringDrive(round.getHiringDrive());
+                        r.setInterviewRound(round);
+                        return r;
+                    });
+            boolean passedCutoff = round.getCutoffScore() == null || mcqScore >= round.getCutoffScore();
+            evalResult.setTotalScore(mcqScore);
+            evalResult.setShortlisted(passedCutoff);
+            evaluationResultRepository.save(evalResult);
+        }
 
         // Advance candidate status to INTERVIEW_COMPLETED and ensure currentRound is set
         if (candidate.getStatus() != com.p99softtraining.hiresense.enums.CandidateStatus.SELECTED
@@ -585,7 +591,7 @@ public class CandidatePortalController {
     public ResponseEntity<Map<String, Object>> runCandidateCode(
             @PathVariable UUID roundId,
             @RequestBody Map<String, String> payload
-    ) {
+    ) throws Exception {
         User user = securityService.getCurrentUser();
         RoundAssessment assessment = assessmentRepository.findByInterviewRoundId(roundId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
@@ -593,10 +599,28 @@ public class CandidatePortalController {
         Candidate candidate = resolveCandidateForDrive(user.getEmail(), round.getHiringDrive().getId());
         ensureEligibleForRound(candidate, round);
 
-        String language = payload.getOrDefault("language", "java");
-        String code = payload.getOrDefault("code", "");
-        String stdin = payload.getOrDefault("stdin", "");
-        return ResponseEntity.ok(codeRunnerService.run(language, code, stdin));
+        if (!"OPEN".equals(resolveWindowStatus(round,assessment.getDurationMinutes()))
+                || submissionRepository.existsByRoundAssessmentIdAndCandidateId(assessment.getId(),candidate.getId()))
+            throw new IllegalStateException("This test is no longer open for practice.");
+        var parsed = objectMapper.readValue(assessment.getQuestionsJson(),SaveAssessmentRequest.class);
+        var p = CodingReviewService.problems(parsed).stream()
+                .filter(q -> Objects.equals(q.getId(),payload.get("problemId")))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Choose a coding question."));
+        String language = CodingProblems.language(payload.get("language"));
+        String body = payload.getOrDefault("code","");
+        if (body.isBlank() || body.length() > 32000) throw new IllegalArgumentException("Enter a solution up to 32,000 characters.");
+        String source = CodingProblems.source(new CodingProblems.Answer(p,language,body));
+        if ("examples".equals(payload.get("mode"))) {
+            var results = new ArrayList<Map<String,Object>>();
+            for (var t : CodingProblems.visible(p).examples()) {
+                var res = new LinkedHashMap<>(codeRunnerService.run(language,source,t.input()));
+                res.put("passed",Boolean.TRUE.equals(res.get("success")) && t.expected().strip().equals(res.get("output").toString().strip()));
+                results.add(res);
+                if (Boolean.TRUE.equals(res.get("unavailable"))) break;
+            }
+            return ResponseEntity.ok(Map.of("examples",results));
+        }
+        return ResponseEntity.ok(codeRunnerService.run(language,source,payload.getOrDefault("stdin","")));
     }
 
     private String resolveWindowStatus(InterviewRound round, int durationMinutes) {

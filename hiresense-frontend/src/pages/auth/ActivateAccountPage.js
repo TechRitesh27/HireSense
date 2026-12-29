@@ -76,7 +76,9 @@ function ActivateAccountPage() {
       const { token, user } = res.data;
       loginUser(token, user);
 
-      if (user.role === 'COMPANY_ADMIN') {
+      if (user.role === 'BADGE_REVIEWER') {
+        navigate('/appeals', { replace: true });
+      } else if (user.role === 'COMPANY_ADMIN') {
         navigate('/admin/hiring-drives', { replace: true });
       } else if (user.role === 'INTERVIEWER') {
         navigate('/interviewer/assignments', { replace: true });

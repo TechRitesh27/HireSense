@@ -1,3 +1,5 @@
+import { friendlyError } from '../../utils/friendlyError';
+import { downloadProof } from '../../api/bgvApi';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, CardHeader, Checkbox, Chip,
@@ -108,30 +110,34 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
   const [confirmBgvWarnOpen, setConfirmBgvWarnOpen] = useState(false);
   const [bgvConfigOpen, setBgvConfigOpen] = useState(false);
   const [bgvDraftChecks, setBgvDraftChecks] = useState(() => DEFAULT_BGV_CHECKS.map((c) => ({ ...c })));
-  const [bgvSendEmail, setBgvSendEmail] = useState(true);
+  const [bgvSendEmail, setBgvSendEmail] = useState(false);
   const [customCheckInput, setCustomCheckInput] = useState('');
   const [addCheckOpen, setAddCheckOpen] = useState(false);
   const [newCheckType, setNewCheckType] = useState('CUSTOM');
   const [newCheckLabel, setNewCheckLabel] = useState('');
 
+  const [loadError,setLoadError] = useState('');
   const loadAll = useCallback(async () => {
     if (!hiringDriveId || !candidateId) return;
     setLoading(true);
+    setLoadError('');
     try {
       const [tplRes, docsRes, bgvRes, sigRes] = await Promise.all([
-        getDocumentTemplates().catch(() => ({ data: [] })),
-        getAdminCandidateDocuments(hiringDriveId, candidateId).catch(() => ({ data: [] })),
-        getAdminBgvCase(hiringDriveId, candidateId).catch(() => ({ data: null })),
-        getAuthorizedSignatories().catch(() => ({ data: [] })),
+        mode !== 'bgv' ? getDocumentTemplates() : null,
+        mode !== 'bgv' ? getAdminCandidateDocuments(hiringDriveId, candidateId) : null,
+        mode !== 'documents' ? getAdminBgvCase(hiringDriveId, candidateId) : null,
+        mode !== 'bgv' ? getAuthorizedSignatories() : null,
       ]);
-      setSignatories(sigRes.data || []);
-      setTemplates(tplRes.data || []);
-      setDocuments(docsRes.data || []);
-      setBgvCase(bgvRes.data || null);
+      setSignatories(sigRes?.data || []);
+      setTemplates(tplRes?.data || []);
+      setDocuments(docsRes?.data || []);
+      setBgvCase(bgvRes?.data || null);
+    } catch (err) {
+      setLoadError(friendlyError(err, 'We could not load the requested documents.'));
     } finally {
       setLoading(false);
     }
-  }, [hiringDriveId, candidateId]);
+  }, [hiringDriveId, candidateId, mode]);
 
   useEffect(() => {
     loadAll();
@@ -172,7 +178,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       setBodyText(res.data?.bodyText || '');
       setActiveStep(1);
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to generate AI draft.');
+      setError(friendlyError(err, 'Failed to generate AI draft.'));
     } finally {
       setDrafting(false);
     }
@@ -194,7 +200,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       setBuilderOpen(false);
       await loadAll();
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to save document.');
+      setError(friendlyError(err, 'Failed to save document.'));
     } finally {
       setSavingDoc(false);
     }
@@ -228,7 +234,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       setSignTargetDoc(null);
       await loadAll();
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to sign and send document.');
+      setError(friendlyError(err, 'Failed to sign and send document.'));
     } finally {
       setSavingDoc(false);
     }
@@ -247,7 +253,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
 
   const handleOpenInitiateBgv = () => {
     setBgvDraftChecks(DEFAULT_BGV_CHECKS.map((c) => ({ ...c })));
-    setBgvSendEmail(true);
+    setBgvSendEmail(false);
     setCustomCheckInput('');
     setBgvConfigOpen(true);
   };
@@ -264,7 +270,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       .filter((c) => c.enabled && c.label.trim())
       .map((c) => ({ checkType: c.checkType, label: c.label.trim() }));
     if (selectedChecks.length === 0) {
-      setError('Select or add at least one BGV check.');
+      setError('Select or add at least one document check.');
       return;
     }
     setBgvBusy(true);
@@ -273,9 +279,9 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       const res = await initiateAdminBgv(hiringDriveId, candidateId, bgvSendEmail, selectedChecks);
       setBgvCase(res.data);
       setBgvConfigOpen(false);
-      setSuccess('Background Verification (BGV) initiated with your customized checklist.');
+      setSuccess('Document verification initiated with your customized checklist.');
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to initiate BGV.');
+      setError(friendlyError(err, 'We could not start document verification.'));
     } finally {
       setBgvBusy(false);
     }
@@ -293,9 +299,9 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       setBgvCase(res.data);
       setNewCheckLabel('');
       setAddCheckOpen(false);
-      setSuccess('Added custom BGV check.');
+      setSuccess('Added custom document check.');
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to add BGV check.');
+      setError(friendlyError(err, 'Failed to add document check.'));
     } finally {
       setBgvBusy(false);
     }
@@ -307,9 +313,9 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
     try {
       const res = await removeAdminBgvCheck(hiringDriveId, checkId);
       setBgvCase(res.data);
-      setSuccess('Removed BGV check.');
+      setSuccess('Removed document check.');
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to remove BGV check.');
+      setError(friendlyError(err, 'Failed to remove document check.'));
     } finally {
       setBgvBusy(false);
     }
@@ -326,9 +332,9 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       });
       setBgvCase(res.data);
       setReviewDialog({ open: false, check: null, status: 'VERIFIED', notes: '' });
-      setSuccess('BGV check updated.');
+      setSuccess('document check updated.');
     } catch (err) {
-      setError(err.response?.data?.message || err.response?.data || 'Failed to update BGV check.');
+      setError(friendlyError(err, 'Failed to update document check.'));
     } finally {
       setBgvBusy(false);
     }
@@ -345,6 +351,8 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
   if (loading) {
     return <PageLoader variant="list" message="Loading offers & background verification..." />;
   }
+
+  if (loadError) return <Alert severity="error" action={<Button onClick={loadAll}>Try again</Button>}>{loadError}</Alert>;
 
   return (
     <Stack spacing={3}>
@@ -445,7 +453,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
       {mode !== 'documents' && (
       <Card variant="outlined">
         <CardHeader
-          title="Background Verification (BGV)"
+          title="Document verification"
           subheader="Track identity, academic, employment, and address verification checks before joining."
           titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
           action={
@@ -478,7 +486,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
                 disabled={bgvBusy}
                 onClick={handleOpenInitiateBgv}
               >
-                {bgvBusy ? 'Starting...' : 'Configure & Initiate BGV'}
+                {bgvBusy ? 'Starting...' : 'Request documents'}
               </Button>
             )
           }
@@ -487,7 +495,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
         <CardContent>
           {!bgvCase ? (
             <Typography variant="body2" color="text.secondary">
-              BGV starts automatically when the candidate signs an Offer/Joining Letter, or you can initiate it manually above.
+              Request documents from this candidate at any stage. You can also request them from everyone on the Candidates page.
             </Typography>
           ) : (
             <Stack spacing={1.5}>
@@ -508,7 +516,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
                   <Box sx={{ flex: 1, minWidth: 220 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                       <Typography variant="body2" fontWeight={600}>{ch.label}</Typography>
-                      <Chip label={ch.status} size="small" color={BGV_STATUS_COLOR[ch.status] || 'default'} />
+                      <Chip label={ch.status?.replaceAll('_',' ').toLowerCase()} size="small" color={BGV_STATUS_COLOR[ch.status] || 'default'} />
                     </Box>
                     {ch.candidateNotes && (
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
@@ -522,7 +530,10 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
                     )}
                   </Box>
                   <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                    {ch.evidenceUrl && (
+                    {ch.evidenceUrl?.startsWith('private:') ? <Button variant="outlined" size="small"
+                      onClick={() => downloadProof(hiringDriveId,ch.id).catch(() => setError('We could not download this document. Please try again.'))}>
+                      Download proof
+                    </Button> : ch.evidenceUrl && (
                       <Button
                         size="small"
                         variant="outlined"
@@ -538,6 +549,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
                       variant="contained"
                       color="primary"
                       startIcon={ch.status === 'VERIFIED' ? <CheckCircle fontSize="small" /> : <WarningAmber fontSize="small" />}
+                      disabled={!ch.evidenceUrl}
                       onClick={() => setReviewDialog({
                         open: true,
                         check: ch,
@@ -793,7 +805,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle>Review BGV Check</DialogTitle>
+        <DialogTitle>Review document</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography variant="body2" fontWeight={600}>{reviewDialog.check?.label}</Typography>
@@ -843,7 +855,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
 
       <ConfirmActionDialog
         open={confirmBgvWarnOpen}
-        title="Confirm Adverse BGV Finding"
+        title="Confirm this finding"
         severity="error"
         confirmColor="error"
         confirmLabel={`Mark ${reviewDialog.status}`}
@@ -856,7 +868,7 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
         onClose={() => setConfirmBgvWarnOpen(false)}
       />
 
-      {/* Configure & Initiate BGV Dialog */}
+      {/* Configure & Request documents Dialog */}
       <Dialog open={bgvConfigOpen} onClose={() => !bgvBusy && setBgvConfigOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>Configure Background Verification — {candidateName}</DialogTitle>
         <DialogContent dividers>
@@ -897,14 +909,14 @@ function AdminOffersAndBgvTab({ hiringDriveId, candidateId, candidateName, mode 
             </Box>
             <FormControlLabel
               control={<Checkbox size="small" checked={bgvSendEmail} onChange={(e) => setBgvSendEmail(e.target.checked)} />}
-              label="Send BGV initiation email to candidate"
+              label="Email the candidate about this request"
             />
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setBgvConfigOpen(false)} disabled={bgvBusy}>Cancel</Button>
           <Button variant="contained" onClick={handleInitiateBgv} disabled={bgvBusy}>
-            {bgvBusy ? 'Initiating...' : 'Initiate BGV'}
+            {bgvBusy ? 'Initiating...' : 'Request documents'}
           </Button>
         </DialogActions>
       </Dialog>

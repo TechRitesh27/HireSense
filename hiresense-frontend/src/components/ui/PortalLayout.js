@@ -1,3 +1,5 @@
+import { friendlyError } from '../../utils/friendlyError';
+import { Mark } from './Brand';
 import React, { useState } from 'react';
 import {
   Box,
@@ -49,6 +51,7 @@ const DRAWER_WIDTH = 248;
 function PortalLayout({
   portalLabel,
   navItems,
+  homePath,
   brandIcon = null,
   avatarFallback = 'U',
   children,
@@ -140,8 +143,7 @@ function PortalLayout({
       setNewPassword('');
       setProfileSuccess('Profile updated successfully.');
     } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data || 'Failed to update profile.';
-      setProfileError(typeof msg === 'string' ? msg : 'Failed to update profile.');
+      setProfileError(friendlyError(err, 'We could not save your account changes. Please try again.'));
     } finally {
       setProfileSaving(false);
     }
@@ -178,8 +180,7 @@ function PortalLayout({
             width: 30,
             height: 30,
             borderRadius: '8px',
-            bgcolor: tokens.primary,
-            color: '#fafafa',
+            color: tokens.primary,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -189,7 +190,7 @@ function PortalLayout({
             flexShrink: 0,
           }}
         >
-          {brandIcon || 'HF'}
+          {brandIcon || <Mark />}
         </Box>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography
@@ -220,7 +221,7 @@ function PortalLayout({
       </Box>
 
       {/* Navigation */}
-      <Box sx={{ flex: 1, overflowY: 'auto', px: 1.5, pt: 1.5 }}>
+      <Box component="nav" aria-label="Workspace" sx={{ flex: 1, overflowY: 'auto', px: 1.5, pt: 1.5 }}>
         {Object.entries(
           navItems.reduce((groups, item) => {
             const sec = item.section || 'Workspace';
@@ -252,15 +253,16 @@ function PortalLayout({
                   <ListItem key={item.path} disablePadding sx={{ mb: 0.4 }}>
                     <ListItemButton
                       selected={active}
+                      aria-current={active ? 'page' : undefined}
                       onClick={() => {
                         navigate(item.path);
                         setMobileOpen(false);
                       }}
                       sx={{
                         borderRadius: '8px',
-                        py: 0.85,
+                        py: 1.1,
                         px: 1.25,
-                        borderLeft: active ? `3px solid ${tokens.accent}` : '3px solid transparent',
+
                         color: active ? tokens.textPrimary : tokens.textSecondary,
                         bgcolor: active ? tokens.muted : 'transparent',
                         '& .MuiListItemIcon-root': {
@@ -273,10 +275,8 @@ function PortalLayout({
                         },
                         '&.Mui-selected': {
                           bgcolor: tokens.muted,
-                          color: tokens.textPrimary,
-                          '&:hover': {
-                            bgcolor: '#e4e4e7',
-                          },
+                          color: tokens.primaryHover,
+                          '&:hover': { bgcolor: '#deebff' },
                         },
                         '&:hover': {
                           bgcolor: tokens.muted,
@@ -295,7 +295,7 @@ function PortalLayout({
         ))}
       </Box>
 
-      {/* Footer user pill */}
+      {/* Account details */}
       <Box
         sx={{
           p: 1.5,
@@ -340,7 +340,7 @@ function PortalLayout({
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: tokens.bg }}>
-      {!isMobile && (
+      {!homePath && !isMobile && (
         <Drawer
           variant="permanent"
           open={sidebarOpen}
@@ -365,11 +365,11 @@ function PortalLayout({
             },
           }}
         >
-          {drawerContent}
+          {sidebarOpen && drawerContent}
         </Drawer>
       )}
 
-      {isMobile && (
+      {!homePath && isMobile && (
         <Drawer
           variant="temporary"
           open={mobileOpen}
@@ -397,6 +397,10 @@ function PortalLayout({
           }}
         >
           <Toolbar sx={{ minHeight: '56px !important', px: { xs: 1.5, sm: 3 }, gap: 1 }}>
+            {homePath ? (
+              <Button onClick={() => navigate(homePath)} startIcon={<Mark />}
+                sx={{ fontSize: 22, fontWeight: 700, letterSpacing: '-.04em' }}>HireFlow</Button>
+            ) : <>
             <Tooltip title={(isMobile ? mobileOpen : sidebarOpen) ? 'Close sidebar' : 'Open sidebar'}>
               <IconButton
                 edge="start"
@@ -421,23 +425,9 @@ function PortalLayout({
             >
               {navItems.find((i) => location.pathname.startsWith(i.path))?.label || portalLabel}
             </Typography>
+            </>}
             <Box sx={{ flex: 1 }} />
-            <IconButton
-              aria-label="logout"
-              onClick={handleLogout}
-              size="small"
-              sx={{
-                mr: 1,
-                border: `1px solid ${tokens.border}`,
-                borderRadius: '8px',
-                p: 0.75,
-                color: tokens.textSecondary,
-                '&:hover': { bgcolor: tokens.muted, color: tokens.textPrimary },
-              }}
-            >
-              <LogoutOutlined fontSize="small" />
-            </IconButton>
-            <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} size="small" sx={{ p: 0.25 }}>
+            <IconButton aria-label="Account menu" aria-haspopup="menu" aria-expanded={Boolean(anchorEl)} onClick={(e) => setAnchorEl(e.currentTarget)} size="small" sx={{ p: 0.25 }}>
               <Avatar
                 sx={{
                   width: 32,
@@ -463,7 +453,7 @@ function PortalLayout({
                   <PersonOutline fontSize="small" />
                 </ListItemIcon>
                 <Typography variant="body2" sx={{ color: tokens.textPrimary }}>
-                  My Profile ({user?.fullName || portalLabel})
+                  Account settings ({user?.fullName || portalLabel})
                 </Typography>
               </MenuItem>
               <Divider />
@@ -482,10 +472,10 @@ function PortalLayout({
           sx={{
             flex: 1,
             p: { xs: 1.5, sm: 3, md: 4 },
-            maxWidth: 1360,
+            maxWidth: homePath ? 1100 : 1360,
             width: '100%',
             minWidth: 0,
-            overflowX: 'hidden',
+            overflowX: 'auto',
             mx: 'auto',
           }}
         >
@@ -495,7 +485,7 @@ function PortalLayout({
 
       {/* Account Profile View & Edit Dialog */}
       <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>My Profile</DialogTitle>
+        <DialogTitle>Account settings</DialogTitle>
         <Box component="form" onSubmit={handleSaveProfile} noValidate>
           <DialogContent>
             {profileLoading ? (
@@ -564,7 +554,7 @@ function PortalLayout({
           <DialogActions sx={{ px: 3, pb: 2 }}>
             <Button onClick={() => setProfileOpen(false)}>Close</Button>
             <Button type="submit" variant="contained" disabled={profileLoading || profileSaving}>
-              {profileSaving ? 'Saving...' : 'Save Profile'}
+              {profileSaving ? 'Saving...' : 'Save changes'}
             </Button>
           </DialogActions>
         </Box>
