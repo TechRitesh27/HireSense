@@ -28,6 +28,7 @@ import com.p99softtraining.hiresense.repository.HiringDriveRepository;
 import com.p99softtraining.hiresense.repository.InterviewSessionRepository;
 import com.p99softtraining.hiresense.repository.UserRepository;
 import com.p99softtraining.hiresense.service.HiringDriveService;
+import com.p99softtraining.hiresense.service.SkillSuggestionSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -439,81 +440,115 @@ public class HiringDriveServiceImpl implements HiringDriveService {
         Company company = getCurrentUserCompany();
         Map<String, String> collected = new LinkedHashMap<>();
 
-        // 1. AI extraction from Role Title & Job Description (primary dynamic source)
-        String safeTitle = title != null ? title.trim() : "";
-        String safeJd = jobDescription != null ? jobDescription.trim() : "";
-        if (!safeTitle.isEmpty() || !safeJd.isEmpty()) {
-            try {
-                String prompt = String.format(
-                        "Suggest 8 to 12 concise, industry-standard required skill tags (1 to 3 words each, no parentheses or 'etc') " +
-                        "for this role. Role Title: [%s]. Job Description: [%s].%s " +
-                        "Return JSON only: {\"skills\": [\"Skill1\", \"Skill2\", ...]}",
-                        safeTitle,
-                        safeJd.length() > 2500 ? safeJd.substring(0, 2500) : safeJd,
-                        (query != null && !query.isBlank()) ? " Prioritize skills matching: '" + query.trim() + "'." : ""
-                );
-                SkillSuggestionsResult aiRes = chatClient.prompt()
-                        .system("You are an expert technical & HR recruiter. Return valid JSON only.")
-                        .user(prompt)
-                        .call()
-                        .entity(SkillSuggestionsResult.class);
-                if (aiRes != null && aiRes.skills() != null) {
-                    for (String s : aiRes.skills()) {
-                        addCleanSkill(collected, s);
-                    }
-                }
-            } catch (Exception ex) {
-                log.debug("AI skill suggestion unavailable ({}); using DB/taxonomy fallback.", ex.getMessage());
-            }
-        }
+        String plainTitle = SkillSuggestionSupport.toPlainText(title);
+        String plainJd = SkillSuggestionSupport.toPlainText(jobDescription);
+        String safeQuery = query != null ? query.trim() : "";
+        String qLower = safeQuery.toLowerCase();
 
-        // 2. Company's existing drives history (no hardcoding, learns from past drives)
-        for (HiringDrive drive : hiringDriveRepository.findByCompanyIdOrderByCreatedAtDesc(company.getId())) {
-            if (drive.getRequiredSkills() != null && !drive.getRequiredSkills().isBlank()) {
-                for (String token : drive.getRequiredSkills().split(",")) {
-                    addCleanSkill(collected, token);
-                }
+        if (!safeQuery.isEmpty()) {
+            // Fast, deterministic manual skill search — never call the LLM per keystroke
+            // and never dump unrelated skills from past drives.
+            for (String s : SkillSuggestionSupport.searchTaxonomy(safeQuery, 15)) {
+                addCleanSkill(collected, s);
             }
-        }
 
-        // 3. Optional ESCO public taxonomy lookup when user types a query
-        if (query != null && query.trim().length() >= 2 && collected.size() < 12) {
-            try {
-                String encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8);
-                HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create("https://ec.europa.eu/esco/api/search?type=skill&language=en&limit=10&text=" + encoded))
-                        .timeout(Duration.ofSeconds(2))
-                        .header("Accept", "application/json")
-                        .GET()
-                        .build();
-                HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-                if (resp.statusCode() == 200) {
-                    var root = objectMapper.readTree(resp.body());
-                    var results = root.path("_embedded").path("results");
-                    if (results.isArray()) {
-                        for (var node : results) {
-                            String label = node.path("title").asText("");
-                            addCleanSkill(collected, label);
+            // Include matching skills from the company's existing drives (only those matching query)
+            for (HiringDrive drive : hiringDriveRepository.findByCompanyIdOrderByCreatedAtDesc(company.getId())) {
+                if (drive.getRequiredSkills() != null && !drive.getRequiredSkills().isBlank()) {
+                    for (String token : drive.getRequiredSkills().split(",")) {
+                        String clean = SkillSuggestionSupport.cleanSkill(token);
+                        if (clean != null && clean.toLowerCase().contains(qLower)) {
+                            collected.putIfAbsent(clean.toLowerCase(), clean);
                         }
                     }
                 }
-            } catch (Exception ignored) {
             }
+
+            // Optional ESCO public taxonomy lookup when built-in + company history return few results
+            if (safeQuery.length() >= 2 && collected.size() < 10) {
+                fetchEscoSuggestions(safeQuery, qLower, collected);
+            }
+
+            return collected.values().stream()
+                    .filter(s -> s.toLowerCase().contains(qLower))
+                    .limit(15)
+                    .toList();
         }
 
-        String qLower = query != null ? query.trim().toLowerCase() : "";
+        // Empty query = "Suggest Skills from JD": extract skills strictly relevant to THIS role & JD.
+        if (plainTitle.isEmpty() && plainJd.isEmpty()) {
+            return List.of();
+        }
+
+        // 1. Deterministic JD & Title extraction first (fast, zero hallucination, works even without LLM key)
+        List<String> extracted = SkillSuggestionSupport.extractFromJobText(plainTitle, plainJd, 12);
+
+        // 2. AI extraction from Role Title & plain Job Description (enriches with domain/role skills)
+        try {
+            String prompt = String.format(
+                    "Extract 6 to 12 concise, industry-standard required skill tags (1 to 3 words each, no parentheses, no 'etc') " +
+                    "that are explicitly mentioned or directly essential for this specific job posting. " +
+                    "Do NOT invent unrelated programming languages (e.g. do not suggest C++, Python, or HTML unless the role/JD calls for them). " +
+                    "Role Title: [%s]. Job Description: [%s]. " +
+                    "Return JSON only: {\"skills\": [\"Skill1\", \"Skill2\", ...]}",
+                    plainTitle,
+                    plainJd.length() > 3000 ? plainJd.substring(0, 3000) : plainJd
+            );
+            SkillSuggestionsResult aiRes = chatClient.prompt()
+                    .system("You are an expert technical & HR recruiter. Extract only skills relevant to the provided role and job description. Return valid JSON only.")
+                    .user(prompt)
+                    .call()
+                    .entity(SkillSuggestionsResult.class);
+            if (aiRes != null && aiRes.skills() != null) {
+                for (String s : aiRes.skills()) {
+                    addCleanSkill(collected, s);
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("AI skill suggestion unavailable ({}); using deterministic JD extraction.", ex.getMessage());
+        }
+
+        // Always include deterministic skills explicitly found in the JD/Title so real mentions are never missed.
+        for (String s : extracted) {
+            addCleanSkill(collected, s);
+        }
+
+        // Never blindly dump unrelated skills from previous hiring drives.
         return collected.values().stream()
-                .filter(s -> qLower.isEmpty() || s.toLowerCase().contains(qLower))
                 .limit(15)
                 .toList();
     }
 
-    private void addCleanSkill(Map<String, String> collected, String raw) {
-        if (raw == null) return;
-        String clean = raw.trim();
-        if (clean.isEmpty() || clean.length() > 40 || clean.contains("(") || clean.contains(")")) {
-            return;
+    private void fetchEscoSuggestions(String query, String qLower, Map<String, String> collected) {
+        try {
+            String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create("https://ec.europa.eu/esco/api/search?type=skill&language=en&limit=10&text=" + encoded))
+                    .timeout(Duration.ofSeconds(2))
+                    .header("Accept", "application/json")
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() == 200) {
+                var root = objectMapper.readTree(resp.body());
+                var results = root.path("_embedded").path("results");
+                if (results.isArray()) {
+                    for (var node : results) {
+                        String clean = SkillSuggestionSupport.cleanSkill(node.path("title").asText(""));
+                        if (clean != null && clean.toLowerCase().contains(qLower)) {
+                            collected.putIfAbsent(clean.toLowerCase(), clean);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
         }
-        collected.putIfAbsent(clean.toLowerCase(), clean);
+    }
+
+    private void addCleanSkill(Map<String, String> collected, String raw) {
+        String clean = SkillSuggestionSupport.cleanSkill(raw);
+        if (clean != null) {
+            collected.putIfAbsent(clean.toLowerCase(), clean);
+        }
     }
 }

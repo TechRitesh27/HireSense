@@ -21,6 +21,7 @@ import com.p99softtraining.hiresense.service.ResumeDownloader;
 import com.p99softtraining.hiresense.service.ResumeIntelligenceService;
 import com.p99softtraining.hiresense.service.ResumeTextExtractor;
 import com.p99softtraining.hiresense.service.SecurityService;
+import com.p99softtraining.hiresense.service.SkillSuggestionSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -387,10 +388,10 @@ public class ResumeIntelligenceServiceImpl implements ResumeIntelligenceService 
 
         // 2. JD, Responsibilities & Qualifications Keyword Relevance (25% weight)
         String jdCombined = String.join(" ",
-                drive.getJobDescription() != null ? drive.getJobDescription() : "",
-                drive.getPostSummary() != null ? drive.getPostSummary() : "",
-                drive.getKeyResponsibilities() != null ? drive.getKeyResponsibilities() : "",
-                drive.getQualifications() != null ? drive.getQualifications() : ""
+                SkillSuggestionSupport.toPlainText(drive.getJobDescription()),
+                SkillSuggestionSupport.toPlainText(drive.getPostSummary()),
+                SkillSuggestionSupport.toPlainText(drive.getKeyResponsibilities()),
+                SkillSuggestionSupport.toPlainText(drive.getQualifications())
         ).trim();
 
         if (!jdCombined.isEmpty()) {

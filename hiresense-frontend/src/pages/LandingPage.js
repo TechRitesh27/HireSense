@@ -12,6 +12,7 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import useDirectory from '../utils/useDirectory';
 import { DataPagination } from '../components/ui';
+import { stripHtmlToText } from '../utils/richText';
 import Brand from '../components/ui/Brand';
 import landscape from './landscape.svg';
 
@@ -191,7 +192,7 @@ function JobBoard() {
                       overflow: 'hidden',
                     }}
                   >
-                    {post.postSummary || post.description || post.jobDescription || 'Apply now to join our hiring process.'}
+                    {stripHtmlToText(post.postSummary || post.description || post.jobDescription) || 'Apply now to join our hiring process.'}
                   </Typography>
                   {post.requiredSkills && (
                     <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>

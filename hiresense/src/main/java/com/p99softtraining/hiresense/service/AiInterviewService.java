@@ -85,7 +85,7 @@ public class AiInterviewService {
 
         AiInterviewerEngineService.OpeningQuestion opening = engineService.generateOpeningQuestion(
                 drive.getTitle(),
-                drive.getJobDescription(),
+                SkillSuggestionSupport.toPlainText(drive.getJobDescription()),
                 topics,
                 round.getAiDifficulty(),
                 round.getAiQuestionStyle(),

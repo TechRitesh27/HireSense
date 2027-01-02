@@ -1,19 +1,20 @@
 import { friendlyError } from '../../utils/friendlyError';
 import useDirectory from '../../utils/useDirectory';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert, Box, Typography, Button, Card, CardContent, CardActions,
   Chip, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Grid, CircularProgress, Stack,
-  IconButton, FormControlLabel, Checkbox, Divider, Paper, Collapse, Autocomplete,
+  IconButton, FormControlLabel, Checkbox, Divider, Paper, Collapse,
 } from '@mui/material';
-import { Add, WorkOutline, ArrowForward, Campaign, DeleteOutline, HelpOutline, AutoAwesome } from '@mui/icons-material';
+import { Add, WorkOutline, ArrowForward, Campaign, DeleteOutline, HelpOutline } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { ToastBridge } from '../../context/ToastContext';
-import { DataPagination, PageLoader } from '../../components/ui';
-import { createHiringDrive, updateHiringDriveStatus, updateAcceptingApplications, updateHiringDrivePost, suggestRequiredSkills } from '../../api/hiringDriveApi';
+import { DataPagination, PageLoader, RichTextEditor, SkillsInput } from '../../components/ui';
+import { hasRichTextContent, stripHtmlToText } from '../../utils/richText';
+import { createHiringDrive, updateHiringDriveStatus, updateAcceptingApplications, updateHiringDrivePost } from '../../api/hiringDriveApi';
 
 const STATUS_COLORS = {
   DRAFT: 'default',
@@ -59,12 +60,21 @@ function AdminHiringDrivesPage() {
   const [savingPost, setSavingPost] = useState(false);
   const [success, setSuccess] = useState('');
   const [selectedSkills, setSelectedSkills] = useState([]);
-  const [skillSuggestions, setSkillSuggestions] = useState([]);
-  const [suggestingSkills, setSuggestingSkills] = useState(false);
+  const [createJobDescription, setCreateJobDescription] = useState('');
+  const [createJdError, setCreateJdError] = useState('');
+  const [postSkills, setPostSkills] = useState([]);
+  const createSkillsRef = useRef(null);
+  const postSkillsRef = useRef(null);
 
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm();
 
   const handleCreate = async (data) => {
+    if (!hasRichTextContent(createJobDescription)) {
+      setCreateJdError('Job description is required');
+      return;
+    }
+    setCreateJdError('');
+    const finalSkills = createSkillsRef.current?.commitPending() || selectedSkills;
     setSubmitting(true);
     try {
       const cleanedFields = createCustomFields
@@ -77,14 +87,17 @@ function AdminHiringDrivesPage() {
         }));
       await createHiringDrive({
         ...data,
-        requiredSkills: selectedSkills.length > 0 ? selectedSkills.join(', ') : (data.requiredSkills || ''),
-        description: data.jobDescription || '',
+        jobDescription: createJobDescription,
+        requiredSkills: finalSkills.join(', '),
+        description: stripHtmlToText(createJobDescription),
         publishedToBoard: publishOnCreate,
         customFields: cleanedFields,
       });
       reset();
       setSelectedSkills([]);
-      setSkillSuggestions([]);
+      setCreateJobDescription('');
+      setCreateJdError('');
+      createSkillsRef.current?.clearSuggestions();
       setPublishOnCreate(false);
       setCreateCustomFields([]);
       setQuery('');
@@ -101,6 +114,12 @@ function AdminHiringDrivesPage() {
 
   const openPostDialog = (drive) => {
     setPostDrive(drive);
+    setPostSkills(
+      (drive.requiredSkills || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
     setPostForm({
       publishedToBoard: drive.publishedToBoard || true,
       title: drive.title || '',
@@ -125,6 +144,7 @@ function AdminHiringDrivesPage() {
       setError('Drive title is required.');
       return;
     }
+    const finalSkills = postSkillsRef.current?.commitPending() || postSkills;
     setSavingPost(true);
     try {
       const cleanedFields = (postForm.customFields || [])
@@ -135,7 +155,12 @@ function AdminHiringDrivesPage() {
           type: f.type || 'TEXT',
           required: Boolean(f.required),
         }));
-      await updateHiringDrivePost(postDrive.id, { ...postForm, customFields: cleanedFields });
+      await updateHiringDrivePost(postDrive.id, {
+        ...postForm,
+        description: postForm.jobDescription ? stripHtmlToText(postForm.jobDescription) : postForm.description,
+        requiredSkills: finalSkills.join(', '),
+        customFields: cleanedFields,
+      });
       setSuccess(
         postForm.publishedToBoard
           ? `Published hiring post for "${postDrive.title}" to the public careers board.`
@@ -261,7 +286,7 @@ function AdminHiringDrivesPage() {
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean);
-            const summaryText = drive.jobDescription || drive.description || 'No description provided.';
+            const summaryText = stripHtmlToText(drive.jobDescription || drive.description) || 'No description provided.';
             return (
             <Grid item xs={12} sm={6} md={6} xl={4} key={drive.id}>
               <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -415,84 +440,27 @@ function AdminHiringDrivesPage() {
               error={Boolean(errors.title)}
               helperText={errors.title?.message}
             />
-            <TextField
-              label="Job Description * (used for public post, resume match & question generation)"
-              fullWidth
-              multiline
-              rows={5}
-              placeholder="Paste or write the full job description, responsibilities, and expectations..."
-              {...register('jobDescription', { required: 'Job description is required' })}
-              error={Boolean(errors.jobDescription)}
-              helperText={errors.jobDescription?.message}
+            <RichTextEditor
+              label="Job Description (used for public post, resume match & question generation)"
+              required
+              minHeight={180}
+              value={createJobDescription}
+              onChange={(html) => {
+                setCreateJobDescription(html);
+                if (createJdError && hasRichTextContent(html)) setCreateJdError('');
+              }}
+              placeholder="Write or paste the job description — use the toolbar for headings, bold, italic, highlights, and key points..."
+              error={Boolean(createJdError)}
+              helperText={createJdError || 'Format headings, bold text, highlights, and bullet/numbered key points.'}
             />
-            <Box>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
-                <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                  REQUIRED SKILLS (TYPE &amp; PRESS ENTER OR PICK SUGGESTIONS)
-                </Typography>
-                <Button
-                  size="small"
-                  variant="text"
-                  startIcon={<AutoAwesome fontSize="small" />}
-                  disabled={suggestingSkills}
-                  onClick={async () => {
-                    setSuggestingSkills(true);
-                    try {
-                      const res = await suggestRequiredSkills({
-                        title: watch('title') || '',
-                        jobDescription: watch('jobDescription') || '',
-                        query: '',
-                      });
-                      const list = res.data || [];
-                      setSkillSuggestions(list);
-                      if (list.length > 0 && selectedSkills.length === 0) {
-                        setSelectedSkills(list.slice(0, 6));
-                      }
-                    } catch {
-                      setError('Could not fetch skill suggestions right now.');
-                    } finally {
-                      setSuggestingSkills(false);
-                    }
-                  }}
-                >
-                  {suggestingSkills ? 'Suggesting...' : 'Suggest Skills from JD'}
-                </Button>
-              </Box>
-              <Autocomplete
-                multiple
-                freeSolo
-                options={skillSuggestions}
-                value={selectedSkills}
-                onChange={(_, newValue) => {
-                  const cleaned = newValue
-                    .map((v) => String(v).trim())
-                    .filter(Boolean);
-                  setSelectedSkills([...new Set(cleaned)]);
-                }}
-                onInputChange={(_, inputVal, reason) => {
-                  if (reason !== 'input' || inputVal.trim().length < 2) return;
-                  suggestRequiredSkills({
-                    title: watch('title') || '',
-                    jobDescription: watch('jobDescription') || '',
-                    query: inputVal.trim(),
-                  })
-                    .then((res) => setSkillSuggestions(res.data || []))
-                    .catch(() => {});
-                }}
-                renderTags={(value, getTagProps) =>
-                  value.map((option, index) => (
-                    <Chip variant="outlined" label={option} size="small" {...getTagProps({ index })} />
-                  ))
-                }
-                renderInput={(params) => (
-                  <TextField
-                    {...params}
-                    size="small"
-                    placeholder="Type a skill (e.g. Java, Figma, Selenium) and press Enter..."
-                  />
-                )}
-              />
-            </Box>
+            <SkillsInput
+              ref={createSkillsRef}
+              value={selectedSkills}
+              onChange={setSelectedSkills}
+              title={watch('title') || ''}
+              jobDescription={createJobDescription}
+              onError={setError}
+            />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 label="Drive Open Date (Applications Start) *"
@@ -674,7 +642,7 @@ function AdminHiringDrivesPage() {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => { setCreateOpen(false); reset(); setCreateCustomFields([]); }}>Cancel</Button>
+          <Button onClick={() => { setCreateOpen(false); reset(); setCreateCustomFields([]); setCreateJobDescription(''); setCreateJdError(''); setSelectedSkills([]); createSkillsRef.current?.clearSuggestions(); }}>Cancel</Button>
           <Button variant="contained" onClick={handleSubmit(handleCreate)} disabled={submitting}>
             {submitting ? <CircularProgress size={18} /> : 'Create'}
           </Button>
@@ -682,7 +650,7 @@ function AdminHiringDrivesPage() {
       </Dialog>
 
       {/* Publish / Edit Public Hiring Post & Custom Fields Dialog */}
-      <Dialog open={Boolean(postDrive)} onClose={() => setPostDrive(null)} maxWidth="sm" fullWidth>
+      <Dialog open={Boolean(postDrive)} onClose={() => setPostDrive(null)} maxWidth="md" fullWidth>
         <DialogTitle>Edit Drive &amp; Public Hiring Post — {postDrive?.title}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -704,21 +672,20 @@ function AdminHiringDrivesPage() {
               value={postForm.title}
               onChange={(e) => setPostForm((p) => ({ ...p, title: e.target.value }))}
             />
-            <TextField
-              label="Job Description (used for AI questions & JD Match)"
-              fullWidth
-              size="small"
-              multiline
-              rows={2}
+            <RichTextEditor
+              label="Job Description (used for public post, AI questions & JD Match)"
+              minHeight={160}
               value={postForm.jobDescription}
-              onChange={(e) => setPostForm((p) => ({ ...p, jobDescription: e.target.value }))}
+              onChange={(html) => setPostForm((p) => ({ ...p, jobDescription: html }))}
+              placeholder="Write or paste the job description — use the toolbar for headings, bold, italic, highlights, and key points..."
             />
-            <TextField
-              label="Required Skills (comma-separated)"
-              fullWidth
-              size="small"
-              value={postForm.requiredSkills}
-              onChange={(e) => setPostForm((p) => ({ ...p, requiredSkills: e.target.value }))}
+            <SkillsInput
+              ref={postSkillsRef}
+              value={postSkills}
+              onChange={setPostSkills}
+              title={postForm.title}
+              jobDescription={postForm.jobDescription}
+              onError={setError}
             />
             <Divider />
             <TextField

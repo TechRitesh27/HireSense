@@ -110,10 +110,10 @@ public class AiAtsScorer {
         appendField(sb, "Experience Range", drive.getExperienceRange());
         appendField(sb, "Employment Type", drive.getEmploymentType());
         appendField(sb, "Location", drive.getLocation());
-        appendField(sb, "Job Description", drive.getJobDescription());
-        appendField(sb, "Post Summary", drive.getPostSummary());
-        appendField(sb, "Key Responsibilities", drive.getKeyResponsibilities());
-        appendField(sb, "Qualifications", drive.getQualifications());
+        appendField(sb, "Job Description", SkillSuggestionSupport.toPlainText(drive.getJobDescription()));
+        appendField(sb, "Post Summary", SkillSuggestionSupport.toPlainText(drive.getPostSummary()));
+        appendField(sb, "Key Responsibilities", SkillSuggestionSupport.toPlainText(drive.getKeyResponsibilities()));
+        appendField(sb, "Qualifications", SkillSuggestionSupport.toPlainText(drive.getQualifications()));
 
         sb.append("\n=== CANDIDATE APPLICATION FORM PROFILE ===\n");
         if (candidate != null) {

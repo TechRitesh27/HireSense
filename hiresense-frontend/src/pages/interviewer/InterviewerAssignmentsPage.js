@@ -8,7 +8,7 @@ import {
 import { PlayArrow, PersonSearch, Search, CheckCircleOutline, Schedule, AssignmentInd, Description } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import InterviewerLayout from '../../components/InterviewerLayout';
-import { PageLoader } from '../../components/ui';
+import { PageLoader, RichTextContent } from '../../components/ui';
 import { getAssignedCandidates, startSession } from '../../api/sessionApi';
 import { tokens } from '../../theme/theme';
 
@@ -435,9 +435,10 @@ function InterviewerAssignmentsPage() {
               <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.5 }}>
                 JOB DESCRIPTION
               </Typography>
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>
-                {jdDialog.candidate?.jobDescription || 'No job description provided for this hiring drive.'}
-              </Typography>
+              <RichTextContent
+                content={jdDialog.candidate?.jobDescription}
+                fallback="No job description provided for this hiring drive."
+              />
             </Box>
           </Stack>
         </DialogContent>

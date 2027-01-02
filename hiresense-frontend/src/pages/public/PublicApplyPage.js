@@ -30,7 +30,7 @@ import {
   submitPublicApplication,
 } from '../../api/publicApi';
 import { getMyCandidateProfile, applyAuthenticated } from '../../api/candidatePortalApi';
-import { EducationExperienceSection, ResumePreviewDialog, PageLoader } from '../../components/ui';
+import { EducationExperienceSection, ResumePreviewDialog, PageLoader, RichTextContent } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { REGEX, VALIDATION_RULES } from '../../utils/validation';
 import { tokens } from '../../theme/theme';
@@ -478,32 +478,26 @@ function PublicApplyPage() {
                 </Stack>
               )}
               {(drive.postSummary || drive.jobDescription || drive.description) && (
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2, whiteSpace: 'pre-line' }}>
-                  {drive.postSummary || drive.jobDescription || drive.description}
-                </Typography>
+                <Box sx={{ mb: 2 }}>
+                  <RichTextContent content={drive.postSummary || drive.jobDescription || drive.description} />
+                </Box>
               )}
               {drive.jobDescription && drive.postSummary && drive.jobDescription !== drive.postSummary && (
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" fontWeight={700} gutterBottom>Role Overview</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-                    {drive.jobDescription}
-                  </Typography>
+                  <RichTextContent content={drive.jobDescription} />
                 </Box>
               )}
               {drive.keyResponsibilities && (
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" fontWeight={700} gutterBottom>Key Responsibilities</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-                    {drive.keyResponsibilities}
-                  </Typography>
+                  <RichTextContent content={drive.keyResponsibilities} />
                 </Box>
               )}
               {drive.qualifications && (
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" fontWeight={700} gutterBottom>Qualifications &amp; Eligibility</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-                    {drive.qualifications}
-                  </Typography>
+                  <RichTextContent content={drive.qualifications} />
                 </Box>
               )}
               {drive.requiredSkills && (
@@ -516,9 +510,7 @@ function PublicApplyPage() {
               {drive.otherDetails && (
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" fontWeight={700} gutterBottom>Other Details &amp; Benefits</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-                    {drive.otherDetails}
-                  </Typography>
+                  <RichTextContent content={drive.otherDetails} />
                 </Box>
               )}
 

@@ -22,6 +22,7 @@ import { tokens } from '../../theme/theme';
 import useDirectory from '../../utils/useDirectory';
 import { friendlyError } from '../../utils/friendlyError';
 import ApplicationCard from './ApplicationCard';
+import { stripHtmlToText } from '../../utils/richText';
 
 const sections = {
   applications: 'Applications',
@@ -105,7 +106,7 @@ function Directory({ jobs }) {
                   <Typography variant="body2">{job.companyName} <VerifiedBadge badge={job.companyBadge} /></Typography>
                   <Typography variant="h6" component="h2">{job.postTitle || job.title}</Typography>
                   <Typography variant="body2" mb={1}>{[job.location, job.employmentType, job.experienceRange, job.salaryRange].filter(Boolean).join(' / ')}</Typography>
-                  <Typography variant="body2" sx={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{job.postSummary}</Typography>
+                  <Typography variant="body2" sx={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{stripHtmlToText(job.postSummary)}</Typography>
                   <Stack direction="row" gap={0.5} flexWrap="wrap" mt={1.5}>
                     {job.requiredSkills?.split(',').slice(0,5).map((s,i) => <Chip key={i} label={s.trim()} />)}
                   </Stack>

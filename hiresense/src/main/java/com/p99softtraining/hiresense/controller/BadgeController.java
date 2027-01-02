@@ -12,19 +12,21 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/badges")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('COMPANY_ADMIN','CANDIDATE')")
 public class BadgeController {
     private final BadgeService badges;
 
     @GetMapping("/mine")
+    @PreAuthorize("hasAnyRole('COMPANY_ADMIN','CANDIDATE')")
     public BadgeService.Personal mine() { return badges.mine(); }
 
     @PostMapping("/mine")
+    @PreAuthorize("hasAnyRole('COMPANY_ADMIN','CANDIDATE')")
     public BadgeService.Personal submit(@Valid @RequestBody BadgeService.Request input) {
         return badges.submit(input);
     }
 
     @DeleteMapping("/mine/{id}")
+    @PreAuthorize("hasAnyRole('COMPANY_ADMIN','CANDIDATE')")
     public BadgeService.Personal withdraw(@PathVariable UUID id) { return badges.withdraw(id); }
 
     @DeleteMapping("/shares/{application}")

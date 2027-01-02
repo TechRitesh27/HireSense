@@ -89,7 +89,8 @@ public class AiQuestionGenerator {
         boolean projects = includeProjectQuestions && candidateProjects != null
                 && candidateProjects.stream().anyMatch(p -> p != null && !p.isBlank());
         if (allowed.isEmpty()) allowed.add("Core Technical");
-        String prompt = buildUserPrompt(primarySkills, secondarySkills, requiredSkills, jobDescription,
+        String prompt = buildUserPrompt(primarySkills, secondarySkills, requiredSkills,
+                SkillSuggestionSupport.toPlainText(jobDescription),
                 focusTopics, projects, candidateProjects, requested, count)
                 + "\nUse exact skill labels from: " + String.join(", ", allowed)
                 + (projects ? ", Project Deep-Dive, Project Architecture" : "");

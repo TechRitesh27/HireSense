@@ -207,13 +207,15 @@ public class BadgeService {
                 if (decision.documentExpiry().isBefore(end)) end=decision.documentExpiry();
             }
             sql.update("""
-                    update badge_requests set state='APPROVED',reviewer_id=?,method=?,decided_at=now(),expires_at=?
+                    update badge_requests set state='APPROVED',reviewer_id=?,method=?,reason=null,decided_at=now(),expires_at=?
                     where id=?
                     """,actor.getId(),method,end.atStartOfDay().atOffset(ZoneOffset.UTC),id);
         } else {
             if (blank(decision.reason())) throw new IllegalArgumentException("Explain what the applicant should do next.");
-            sql.update("update badge_requests set state=?,reviewer_id=?,reason=?,decided_at=now() where id=?",
-                    action,actor.getId(),decision.reason().strip(),id);
+            String cleanReason = decision.reason().strip();
+            int updated = sql.update("update badge_requests set state=?,reviewer_id=?,reason=?,decided_at=now() where id=?",
+                    action,actor.getId(),cleanReason,id);
+            if (updated != 1) throw stale();
         }
         event(id,actor,action,null);
     }
